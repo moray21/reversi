@@ -3,7 +3,10 @@
 //! # Functions
 //!
 //! * `select_hand` - AIにより手を決定する
-use super::{AiAgent, EmptyCountSwitcher, EstablishedProcedureAgent, NegamaxAgent, RandomAgent};
+use super::{
+    AiAgent, EmptyCountSwitcher, EstablishedProcedureAgent, MctsAgent, MctsConfig, NegamaxAgent,
+    RandomAgent,
+};
 use crate::{BoardSize, GameState, Point};
 use std::fmt;
 use std::str::FromStr;
@@ -153,10 +156,12 @@ fn build_ai(size: BoardSize, level: IntelligenceLevel) -> Box<dyn AiAgent> {
         // 弱め
         (_, IntelligenceLevel::Low) => Box::new(RandomAgent::new(0)),
         // 普通
-        (BoardSize::Size4, IntelligenceLevel::Average) => Box::new(NegamaxAgent::from_rulebased(6)),
         (_, IntelligenceLevel::Average) => {
-            let alternative_agent = NegamaxAgent::from_rulebased(6);
-            Box::new(EstablishedProcedureAgent::from_included(alternative_agent))
+            let n_size = size as usize;
+            let n_simulations = (n_size * n_size - 4) * 10;
+            let config = MctsConfig::default().with_n_simulations(n_simulations);
+            let ai = MctsAgent::from_onnx(size, config);
+            Box::new(ai)
         }
         // 強め
         (_, IntelligenceLevel::High) => {

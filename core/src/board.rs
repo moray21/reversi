@@ -164,7 +164,7 @@ impl BoardSymmetry {
 ///
 /// * `row` - 行
 /// * `col` - 列
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Point {
     pub row: usize,
     pub col: usize,
