@@ -30,8 +30,7 @@ version = {attr = "reversi_trainer.__version__"}
 package = true
 
 [project.scripts]
-train = "reversi_trainer.train:main"
-export = "reversi_trainer.export:main"
+train = "reversi_trainer.cli:cli"
 
 [tool.uv.sources]
 reversi-core = { workspace = true }

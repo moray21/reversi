@@ -80,7 +80,7 @@ strict-equality-semantics = true
 strict-generic-narrowing = true
 
 [[tool.ty.overrides]]
-include = ["py_trainer/src/reversi_trainer/evaluator.py"]
+include = ["py_trainer/src/reversi_trainer/pvnet/nn.py"]
 
 [tool.ty.overrides.rules]
 incompatible-mutable-override = "ignore"

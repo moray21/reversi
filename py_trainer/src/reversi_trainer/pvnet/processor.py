@@ -1,0 +1,238 @@
+"""自己対局による学習プロセスを定義するモジュール"""
+
+import os
+import random
+from pathlib import Path
+
+import numpy as np
+import torch
+from pydantic import BaseModel
+from reversi_core import RandomAgent
+from torch.utils.data import DataLoader
+
+from ..cvc import CvCManager, CvCRecord, CvCRepo
+from .dataset import DatasetCompounder, SelfPlayDatasetCreator
+from .mcts import PVMCTS
+from .nn import ReversiNet
+from .repository import HistoryRepo
+from .trainer import NetworkTrainer
+
+
+class TrainHistory(BaseModel):
+    """
+    学習履歴を管理するクラス
+
+    Attributes
+    ----------
+    output_dir : Path
+        出力ディレクトリ
+    step : int
+        現在の学習ステップ数
+    cvc_record : CvCRecord
+        対戦履歴
+    """
+
+    output_dir: Path
+    step: int
+    cvc_record: CvCRecord
+
+    @property
+    def history_dir(self) -> Path:
+        """履歴ディレクトリを取得する"""
+        return self.output_dir / "histories"
+
+    @property
+    def history_repo(self) -> HistoryRepo:
+        """履歴リポジトリを取得する"""
+        return HistoryRepo(output_dir=self.history_dir, step=self.step)
+
+    @property
+    def latest_model_path(self) -> Path | None:
+        """最新のモデルパスを取得する"""
+        return self.history_repo.model_path if self.step != 0 else None
+
+    @property
+    def latest_dataset_path(self) -> Path | None:
+        """最新のデータセットパスを取得する"""
+        return self.history_repo.dataset_path if self.step != 0 else None
+
+    @classmethod
+    def get_latest(cls, output_dir: Path) -> TrainHistory:
+        """最新の履歴を取得する"""
+        cvc_repo = CvCRepo(output_dir=output_dir)
+        cvc_record = CvCRecord.load(cvc_repo)
+        latest_step = len(cvc_record)
+        return cls(output_dir=output_dir, step=latest_step, cvc_record=cvc_record)
+
+    def save(self) -> None:
+        """履歴を保存する"""
+        self.cvc_record.save()
+
+    def add_train_result(self, win_ratio: float) -> None:
+        """
+        学習結果を追加する
+
+        Parameters
+        ----------
+        win_ratio : float
+            勝率
+        """
+        self.cvc_record.add(win_ratio)
+        self.step += 1
+
+
+class TotalTrainProcessor:
+    """学習を実行するクラス"""
+
+    def __init__(
+        self,
+        output_dir: Path,
+        board_size: int,
+        agent_config: PVMCTS.Config,
+        dataset_creator_config: SelfPlayDatasetCreator.Config,
+        model_train_config: NetworkTrainer.Config,
+        use_old_dataset_ratio: float = 0.75,
+        seed: int = 42,
+    ) -> None:
+        """
+        初期化
+
+        Parameters
+        ----------
+        output_dir : Path
+            出力ディレクトリ
+        board_size : int
+            盤面のサイズ
+        agent_config : PVMCTS.Config
+            エージェントの設定値
+        dataset_creator_config: SelfPlayDatasetCreator.Config
+            データセット作成時の設定値
+        model_train_config: NetworkTrainer.Config
+            モデル学習の設定値
+        use_old_dataset_ratio : float, optional
+            古いデータセットの利用率, default 0.75
+        seed: int, optional
+            乱数のシード, default 42
+        """
+        self._output_dir = output_dir
+        self._board_size = board_size
+        self._agent_config = agent_config
+        self._dataset_creator_config = dataset_creator_config
+        self._model_train_config = model_train_config
+        self._dataset_compounder = DatasetCompounder(use_old_dataset_ratio)
+        self._seed = seed
+
+    def train(self, n_train_step: int = 10, n_eval_match: int = 10) -> None:
+        """
+        学習を複数サイクル実行する
+
+        Parameters
+        ----------
+        n_train_step : int, optional
+            学習サイクル数, default 10
+        n_eval_match : int, optional
+            評価用の対局数, default 10
+        """
+        last_step = TrainHistory.get_latest(self._output_dir).step
+        for i in range(last_step + 1, last_step + n_train_step + 1):
+            print("=" * 20, f"Loop {i}", "=" * 20)
+            self.train_1step(self._output_dir, n_eval_match)
+            print("\n")
+
+    def train_1step(self, output_dir: Path, n_eval_match: int = 10) -> TrainHistory:
+        """
+        学習の1サイクルを実行する
+
+        Parameters
+        ----------
+        output_dir : Path
+            出力ディレクトリ
+        n_eval_match : int, optional
+            評価用の対局数, default 10
+
+        Returns
+        -------
+        TrainHistory
+            学習履歴
+        """
+        self._set_seed()
+
+        # 最新の状態を把握
+        history = TrainHistory.get_latest(output_dir)
+        model, dataset_builder, network_trainer, cvc_manager = self._set_latest_object(
+            history
+        )
+
+        # 自己対局によるデータセットの作成
+        print("Run self play")
+        dataset = self._dataset_compounder.compound(
+            history.latest_dataset_path, dataset_builder
+        )
+        loader = DataLoader(
+            dataset, batch_size=self._model_train_config.batch_size, shuffle=True
+        )
+
+        # モデルの重みの更新
+        print("Run training")
+        network_trainer.train(loader)
+
+        # 評価
+        print("Run vs Random")
+        win_ratio = cvc_manager.play(n_eval_match)
+        print(f"Win ratio: {win_ratio:.4f}")
+        history.add_train_result(win_ratio)
+
+        # 保存
+        history.save()
+        if history.latest_model_path is not None:
+            model.save(history.latest_model_path)
+        network_trainer.plot_history(history.history_repo.loss_path)
+        if history.latest_dataset_path is not None:
+            dataset.save(history.latest_dataset_path)
+
+        return history
+
+    def _set_latest_object(
+        self, history: TrainHistory
+    ) -> tuple[ReversiNet, SelfPlayDatasetCreator, NetworkTrainer, CvCManager]:
+        """
+        最新の状態のモデルを取り入れた各種オブジェクトを返す
+
+        Parameters
+        ----------
+        history : TrainHistory
+
+        Returns
+        -------
+        tuple[ReversiNet, SelfPlayDatasetCreator, NetworkTrainer, CvCManager]
+        """
+        # モデルの読み込み
+        model_path = history.latest_model_path
+        if isinstance(model_path, Path) and model_path.is_file():
+            model = ReversiNet.load(model_path)
+        else:
+            model = ReversiNet(self._board_size)
+
+        agent = PVMCTS.create(model, self._agent_config)
+        dataset_builder = SelfPlayDatasetCreator.create(
+            self._board_size, agent, self._dataset_creator_config
+        )
+        network_trainer = NetworkTrainer.create(model, self._model_train_config)
+        cvc_manager = CvCManager(self._board_size, RandomAgent(self._seed), agent)  # type: ignore
+        return (model, dataset_builder, network_trainer, cvc_manager)
+
+    def _set_seed(self) -> None:
+        """乱数のシードをセットする"""
+        random.seed(self._seed)
+        np.random.seed(self._seed)
+        torch.manual_seed(self._seed)
+        torch.cuda.manual_seed(self._seed)
+        torch.cuda.manual_seed_all(self._seed)
+
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
+
+        os.environ["PYTHONHASHSEED"] = str(self._seed)
+
+        os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
+        torch.use_deterministic_algorithms(True)

@@ -119,6 +119,7 @@ dependencies = ["_build_wasm"]
 script = [
     "cd relay/pyo",
     "uv run maturin build",
+    "cd ../../",
     "uv sync --reinstall-package reversi-core",
 ]
 
