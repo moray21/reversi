@@ -5,7 +5,7 @@ build-backend = "maturin"
 
 [project]
 name = "reversi_core"
-version = "0.1.0+dev"
+version = "0.1.0"
 description = "python module for reversi core with Rust bindings"
 readme = "README.md"
 requires-python = ">=3.14"

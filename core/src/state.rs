@@ -130,6 +130,24 @@ impl GameState {
         self.board.get_legal_points(self.turn)
     }
 
+    /// 次の盤面の正規化を行い対称ではない合法手のみのリストを返す
+    ///
+    /// # Returns
+    ///
+    /// * `Vec<Point>` - 合法手のリスト
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use reversi::{GameState, BoardSize, Disc};
+    /// let state = GameState::new(BoardSize::Size8);
+    /// let legal_points = state.get_canonical_legal_points();
+    /// assert_eq!(legal_points.len(), 1);
+    /// ```
+    pub fn get_canonical_legal_points(&self) -> Vec<Point> {
+        self.board.get_canonical_legal_points(self.turn)
+    }
+
     /// ゲームが終了しているかを判定する
     ///
     /// # Returns

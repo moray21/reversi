@@ -110,6 +110,19 @@ clear = true
 workspace = false
 script = "cargo tauri build"
 
+[tasks.update]
+category = "Custom"
+description = "proとwasmをビルドして更新する"
+clear = true
+workspace = false
+dependencies = ["_build_wasm"]
+script = [
+    "cd relay/pyo",
+    "uv run maturin build",
+    "uv sync --reinstall-package reversi-core",
+]
+
+
 # ---------- Run ----------
 [tasks.run]
 category = "Custom"
