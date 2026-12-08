@@ -5,7 +5,7 @@
 //! * `select_hand` - AIにより手を決定する
 use super::{
     AiAgent, EmptyCountSwitcher, EstablishedProcedureAgent, MctsAgent, MctsConfig, NegamaxAgent,
-    RandomAgent,
+    RandomAgent, StoneCountEvaluator,
 };
 use crate::{BoardSize, GameState, Point};
 use std::fmt;
@@ -165,9 +165,13 @@ fn build_ai(size: BoardSize, level: IntelligenceLevel) -> Box<dyn AiAgent> {
         }
         // 強め
         (_, IntelligenceLevel::High) => {
-            let first_ai = NegamaxAgent::from_rulebased(8);
-            let second_ai = NegamaxAgent::from_rulebased(12);
-            let th_count = 12;
+            let n_size = size as usize;
+            let n_simulations = (n_size * n_size - 4) * 10;
+            let config = MctsConfig::default().with_n_simulations(n_simulations);
+            let first_ai = MctsAgent::from_onnx(size, config);
+            let evaluator = StoneCountEvaluator;
+            let second_ai = NegamaxAgent::<StoneCountEvaluator>::new(16, evaluator);
+            let th_count = 16;
             let alternative_agent = EmptyCountSwitcher::new(first_ai, second_ai, th_count);
             Box::new(EstablishedProcedureAgent::from_included(alternative_agent))
         }

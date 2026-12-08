@@ -107,6 +107,47 @@ impl Evaluator for MobilityEvaluator {
     }
 }
 
+// 石の数を評価する評価関数
+pub struct StoneCountEvaluator;
+
+impl Evaluator for StoneCountEvaluator {
+    /// 石の数を評価する評価関数
+    ///
+    /// # Arguments
+    ///
+    /// * `board` - 評価対象の盤面
+    /// * `disc` - 評価の基準となる手番
+    ///
+    /// # Returns
+    ///
+    /// * `f32` - 評価値（高いほど有利）
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use reversi::{Board, BoardSize, Disc};
+    /// use reversi::ai::evaluator::{Evaluator, StoneCountEvaluator};
+    /// let board = Board::initialize(BoardSize::Size8);
+    /// let evaluator = StoneCountEvaluator;
+    /// assert_eq!(evaluator.evaluate(&board, Disc::Black), 0.0);
+    ///
+    /// let board = Board::new(BoardSize::Size8, u64::MAX, 0);
+    /// assert_eq!(evaluator.evaluate(&board, Disc::Black), 64.0);
+    ///
+    /// let board = Board::new(BoardSize::Size8, 0, u64::MAX);
+    /// assert_eq!(evaluator.evaluate(&board, Disc::Black), -64.0);
+    ///
+    /// let board = Board::new(BoardSize::Size8, 0, 1);
+    /// assert_eq!(evaluator.evaluate(&board, Disc::White), 1.0);
+    /// ```
+    fn evaluate(&self, board: &Board, disc: Disc) -> f32 {
+        match disc {
+            Disc::Black => board.n_black() as f32 - board.n_white() as f32,
+            Disc::White => board.n_white() as f32 - board.n_black() as f32,
+        }
+    }
+}
+
 // 終局後の石の数を評価する評価関数
 pub struct LastStoneCountEvaluator;
 
