@@ -12,6 +12,7 @@ SelfPlayDatasetCreator
 """
 
 import pickle
+from itertools import repeat
 from pathlib import Path
 
 import numpy as np
@@ -19,7 +20,7 @@ import torch
 from pydantic import BaseModel, ConfigDict
 from reversi_core import GameState
 from torch.utils.data import Dataset
-from tqdm import tqdm
+from tqdm.contrib.concurrent import process_map
 
 from ..agent import ActionEvaluator
 from ..util import ary_to_tensor
@@ -174,9 +175,16 @@ class SelfPlayDatasetCreator:
         self._random_area_ratio = random_area_ratio
         self._th_temperature = int(self._board_size * self._random_area_ratio)
 
-    def build(self) -> ReversiDataset:
+    def build(self, n_jobs: int = 1, seed: int | None = None) -> ReversiDataset:
         """
         学習データを作成する
+
+        Parameters
+        ----------
+        n_jobs : int, optional
+            並列数, default 1
+        seed : int | None, optional
+            乱数のシード, default None
 
         Returns
         -------
@@ -186,8 +194,19 @@ class SelfPlayDatasetCreator:
         policies: list[torch.Tensor] = []
         values: list[torch.Tensor] = []
 
-        for _ in tqdm(range(self._n_game), desc="self play"):
-            b, p, v = self._run_self_play()
+        args = (
+            repeat(None, self._n_game)
+            if seed is None
+            else np.arange(seed, seed + self._n_game)
+        )
+
+        for b, p, v in process_map(
+            self._run_self_play,
+            args,
+            total=self._n_game,
+            max_workers=n_jobs,
+            desc="self play",
+        ):
             boards.append(b)
             policies.append(p)
             values.append(v)
@@ -198,9 +217,14 @@ class SelfPlayDatasetCreator:
             torch.concat(values, dim=0),
         )
 
-    def _run_self_play(self) -> DatasetType:
+    def _run_self_play(self, seed: int | None = None) -> DatasetType:
         """
         自己対局により学習データを生成する
+
+        Parameters
+        ----------
+        seed : int | None, optional
+            乱数のシード, default None
 
         Returns
         -------
@@ -209,6 +233,8 @@ class SelfPlayDatasetCreator:
             方策 (shape=(n, board_size, board_size))
             評価値 (shape=(n, 1))
         """
+        np.random.seed(seed)
+
         game_state = GameState(self._board_size)
 
         boards: list[np.ndarray] = []
@@ -316,7 +342,11 @@ class DatasetCompounder:
         self._old_ratio = old_ratio
 
     def compound(
-        self, path: Path | None, creator: SelfPlayDatasetCreator
+        self,
+        path: Path | None,
+        creator: SelfPlayDatasetCreator,
+        n_jobs: int = 1,
+        seed: int | None = None,
     ) -> ReversiDataset:
         """
         調合して返す
@@ -327,12 +357,16 @@ class DatasetCompounder:
             過去データのパス, Noneの場合は過去データなし
         creator : SelfPlayDatasetCreator
             データセット作成器
+        n_jobs : int, optional
+            並列数, default 1
+        seed : int | None, optional
+            乱数のシード, default None
 
         Returns
         -------
         ReversiDataset
         """
-        dataset = creator.build()
+        dataset = creator.build(n_jobs, seed)
 
         if path is None:
             return dataset

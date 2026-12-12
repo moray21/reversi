@@ -1,12 +1,13 @@
 """エージェント同士の対局を管理するクラスを定義するモジュール"""
 
+from itertools import repeat
 from pathlib import Path
 
 import numpy as np
 from matplotlib import pyplot as plt
 from pydantic import BaseModel
 from reversi_core import GameState
-from tqdm import tqdm
+from tqdm.contrib.concurrent import process_map
 
 from .agent import AiAgent
 
@@ -109,7 +110,7 @@ class CvCManager:
 
         self._history: list[float] = []
 
-    def play(self, n_match: int) -> float:
+    def play(self, n_match: int, n_jobs: int = 1, seed: int | None = None) -> float:
         """
         対局を行い勝率の測定を行う
 
@@ -117,26 +118,43 @@ class CvCManager:
         ----------
         n_match: int
             対局回数
+        n_jobs : int, optional
+            並列数, by default 1
+        seed : int | None, optional
+            乱数のシード, default None
 
         Returns
         -------
         float
         """
+        args = (
+            repeat(None, n_match) if seed is None else np.arange(seed, seed + n_match)
+        )
+
         winners = np.array(
-            [self._run_1play() for _ in tqdm(range(n_match), desc="vs Random")]
+            process_map(
+                self._run_1play, args, total=n_match, max_workers=n_jobs, desc="cvc"
+            )
         )
         ratio = float(np.mean(winners == -1))
         return ratio
 
-    def _run_1play(self) -> int:
+    def _run_1play(self, seed: int | None = None) -> int:
         """
         対局を行いその勝者を返す
+
+        Parameters
+        ----------
+        seed : int | None, optional
+            乱数のシード, default None
 
         Returns
         -------
         int
             1: 黒の勝ち, -1: 白の勝ち
         """
+        np.random.seed(seed)
+
         game_state = GameState(self._board_size)
         while not game_state.is_game_over():
             legal_points = game_state.get_legal_points()

@@ -28,12 +28,18 @@ class Config(BaseModel):
         自己対局 -> 学習のループ数
     n_vs_random_once : int
         ランダムとの勝率を出す際に行う対局数
+    n_jobs : int, optional
+        並列数, by default 1
     seed : int
         乱数のシード
     dataset : SelfPlayDatasetCreator.Config
         データセットの設定
+    use_old_dataset_ratio : float, optional
+        古いデータセットの利用率, default 0.75
     train : NetworkTrainer.Config
         モデル学習の設定
+    th_win_ratio: float
+        モデルを更新する際の勝率
     agent : PVMCTS.Config
         モンテカルロ木探索の設定
     """
@@ -42,9 +48,12 @@ class Config(BaseModel):
     board_size: int
     n_iter: int
     n_vs_random_once: int
+    n_jobs: int
     seed: int
     dataset: SelfPlayDatasetCreator.Config
+    use_old_dataset_ratio: float
     train: NetworkTrainer.Config
+    th_win_ratio: float
     agent: PVMCTS.Config
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -75,7 +84,15 @@ def main(config_file: Path) -> None:
     # 学習
     config = Config.load(config_file)
     processor = TotalTrainProcessor(
-        config.output_dir, config.board_size, config.agent, config.dataset, config.train
+        config.output_dir,
+        config.board_size,
+        config.agent,
+        config.dataset,
+        config.train,
+        config.use_old_dataset_ratio,
+        config.th_win_ratio,
+        config.n_jobs,
+        config.seed,
     )
     processor.train(config.n_iter, config.n_vs_random_once)
 
@@ -84,12 +101,12 @@ def main(config_file: Path) -> None:
 
     # モデルの変換
     history = TrainHistory.get_latest(config.output_dir)
-    assert history.latest_model_path is not None
-    model = ReversiNet.load(history.latest_model_path)
-    onnx_path = (
-        config.output_dir
-        / f"model_weights.{config.board_size}x{config.board_size}.onnx"
-    )
+    if history.latest_model_path is not None:
+        model = ReversiNet.load(history.latest_model_path)
+        onnx_path = (
+            config.output_dir
+            / f"model_weights.{config.board_size}x{config.board_size}.onnx"
+        )
 
-    exporter = Exporter(config.board_size)
-    exporter.export_to_onnx(onnx_path, model)
+        exporter = Exporter(config.board_size)
+        exporter.export_to_onnx(onnx_path, model)

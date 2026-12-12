@@ -1,5 +1,6 @@
 """学習調整器を管理するモジュール"""
 
+import tempfile
 from pathlib import Path
 
 import torch
@@ -10,6 +11,72 @@ from torch.utils.data import DataLoader
 
 from ..agent import Network
 from .dataset import DatasetType
+
+
+class EarlyStopper:
+    """早期終了かどうかを管理するクラス"""
+
+    def __init__(self, patience: int = 10, min_delta: float = 0.0) -> None:
+        """
+        初期化
+
+        Parameters
+        ----------
+        patience : int, optional
+            中止するまでのエポック数, by default 10
+        min_delta : float, optional
+            最低改善値, by default 0.0
+        """
+        self._patience = patience
+        self._min_delta = min_delta
+        self._path = Path(tempfile.mkdtemp()) / "best_model.pt"
+        self._counter = 0
+        self._best_loss = float("inf")
+
+    def __del__(self) -> None:
+        """
+        削除
+
+        Notes
+        -----
+        テンポラリファイルを削除する
+        """
+        self._path.unlink()
+
+    def is_stop(self, loss: float, model: torch.nn.Module) -> bool:
+        """
+        早期終了かどうかを判定する
+
+        Parameters
+        ----------
+        loss : float
+            損失
+        model : torch.nn.Module
+            モデル
+
+        Returns
+        -------
+        bool
+        """
+        if loss < self._best_loss - self._min_delta:
+            self._best_loss = loss
+            self._counter = 0
+            torch.save(model.state_dict(), self._path)
+            return False
+
+        self._counter += 1
+        return self._counter >= self._patience
+
+    def restore_model(self, model: torch.nn.Module) -> None:
+        """
+        ベストモデルを復元する
+
+        Parameters
+        ----------
+        model : torch.nn.Module
+            モデル
+        """
+        model.load_state_dict(torch.load(self._path))
 
 
 class NetworkTrainer:
@@ -29,6 +96,10 @@ class NetworkTrainer:
             学習率
         weight_decay: float
             正則化係数
+        patience : int
+            中止するまでのエポック数
+        min_delta : float
+            最低改善値
         print_step : int, optional
             プリント出力を行うステップ数, by default 10
         """
@@ -37,6 +108,8 @@ class NetworkTrainer:
         batch_size: int
         lr: float
         weight_decay: float
+        patience: int
+        min_delta: float
         print_step: int = 10
 
         model_config = ConfigDict(frozen=True, extra="forbid")
@@ -71,6 +144,8 @@ class NetworkTrainer:
         model: Network[torch.Tensor, tuple[torch.Tensor, torch.Tensor]],
         optimizer: optim.Optimizer,
         n_epoch: int,
+        patience: int = 10,
+        min_delta: float = 0.0,
         print_step: int = 10,
     ) -> None:
         """
@@ -84,6 +159,10 @@ class NetworkTrainer:
             オプティマイザ
         n_epoch : int
             エポック数
+        patience : int, optional
+            中止するまでのエポック数, by default 10
+        min_delta : float, optional
+            最低改善値, by default 0.0
         print_step : int, optional
             プリント出力を行うステップ数, by default 10
         """
@@ -91,6 +170,7 @@ class NetworkTrainer:
         self._optimizer = optimizer
         self._history: list[float] = []
         self._n_epoch = n_epoch
+        self._stopper = EarlyStopper(patience, min_delta)
         self._print_step = print_step
 
     def train(self, loader: DataLoader[DatasetType]) -> None:
@@ -108,6 +188,10 @@ class NetworkTrainer:
         print("Training started")
         for epoch in range(self._n_epoch):
             loss, value_loss, policy_loss = self._train_one_epoch(loader)
+            if self._stopper.is_stop(loss, self._model):
+                self._stopper.restore_model(self._model)
+                break
+
             self._history.append(loss)
 
             if epoch % self._print_step == 0:

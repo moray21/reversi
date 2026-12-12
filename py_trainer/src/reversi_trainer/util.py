@@ -1,5 +1,6 @@
 """ユーティリティメソッドを定義するモジュール"""
 
+import time
 from collections.abc import Generator
 from contextlib import contextmanager
 
@@ -97,3 +98,16 @@ def num_threads(n: int) -> Generator[None, None, None]:
         yield
     finally:
         torch.set_num_threads(prev)
+
+
+@contextmanager
+def count_elapsed() -> Generator[None, None, None]:
+    """処理時間を計測する"""
+    start = time.perf_counter()
+    yield
+    end = time.perf_counter()
+    elapsed = end - start
+    hours, rem = divmod(int(elapsed), 3600)
+    minutes, seconds = divmod(rem, 60)
+
+    print(f"elapsed time: {hours:02d}:{minutes:02d}:{seconds:02d}")
