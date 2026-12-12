@@ -31,6 +31,26 @@ class ConvBlock(nn.Module):
         self._conv = nn.Conv2d(
             in_channels, out_channels, kernel_size=3, padding=1, stride=1, bias=False
         )
+        # DepthwiseSeparableConvolution
+        # self._conv = nn.Sequential(
+        #     nn.Conv2d(
+        #         in_channels,
+        #         in_channels,
+        #         kernel_size=3,
+        #         padding=1,
+        #         stride=1,
+        #         bias=False,
+        #         groups=in_channels,
+        #     ),
+        #     nn.Conv2d(
+        #         in_channels,
+        #         out_channels,
+        #         kernel_size=1,
+        #         stride=1,
+        #         padding=0,
+        #         bias=False,
+        #     ),
+        # )
         self._activate = nn.SiLU()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -111,15 +131,16 @@ class PolicyNet(nn.Module):
         super().__init__()
 
         self._board_size = board_size
-        square_size = board_size**2
 
-        self._conv = nn.Conv2d(
-            n_channels, 1, kernel_size=1, stride=1, padding=0, bias=False
+        self._conv1 = nn.Conv2d(
+            n_channels, board_size, kernel_size=1, stride=1, padding=0, bias=False
         )
         self._activate = nn.SiLU()
 
-        self._fc = nn.Linear(square_size, square_size)
-        self._softmax = nn.Softmax(dim=1)
+        self._conv2 = nn.Conv2d(
+            board_size, 1, kernel_size=1, stride=1, padding=0, bias=False
+        )
+        self._softmax = nn.Softmax(dim=-1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
@@ -135,17 +156,13 @@ class PolicyNet(nn.Module):
         torch.Tensor
             出力テンソル
         """
-        n_batch = len(x)
-
-        y = self._conv(x)
+        y = self._conv1(x)
         y = self._activate(y)
 
-        y = y.reshape(n_batch, -1)
-
-        y = self._fc(y)
-        y = self._softmax(y)
-
-        y = y.reshape(n_batch, self._board_size, self._board_size)
+        y = self._conv2(y)
+        y = self._softmax(y.flatten(start_dim=1)).view(
+            x.size(0), self._board_size, self._board_size
+        )
 
         return y
 
@@ -222,8 +239,8 @@ class ReversiNet(Network[torch.Tensor, tuple[torch.Tensor, torch.Tensor]]):
         super().__init__()
 
         self._board_size = board_size
-        self._n_channels = board_size**2
-        self._n_res_blocks = board_size // 2
+        self._n_channels = (board_size // 2) ** 2
+        self._n_res_blocks = board_size // 2 - 1
 
         self._conv = ConvBlock(3, self._n_channels)
         self._res_blocks = nn.ModuleList(
