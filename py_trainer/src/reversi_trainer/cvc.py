@@ -1,8 +1,12 @@
 """エージェント同士の対局を管理するクラスを定義するモジュール"""
 
+import multiprocessing as mp
 from itertools import repeat
 from pathlib import Path
 
+import matplotlib
+
+matplotlib.use("Agg")
 import numpy as np
 from matplotlib import pyplot as plt
 from pydantic import BaseModel
@@ -127,13 +131,19 @@ class CvCManager:
         -------
         float
         """
+        ctx = mp.get_context("spawn")
         args = (
             repeat(None, n_match) if seed is None else np.arange(seed, seed + n_match)
         )
 
         winners = np.array(
             process_map(
-                self._run_1play, args, total=n_match, max_workers=n_jobs, desc="cvc"
+                self._run_1play,
+                args,
+                total=n_match,
+                max_workers=n_jobs,
+                desc="cvc",
+                mp_context=ctx,
             )
         )
         ratio = float(np.mean(winners == -1))

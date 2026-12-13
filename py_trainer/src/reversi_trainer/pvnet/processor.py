@@ -12,7 +12,7 @@ from torch.utils.data import DataLoader
 
 from ..cvc import CvCManager, CvCRecord, CvCRepo
 from ..util import count_elapsed, num_threads
-from .dataset import DatasetCompounder, SelfPlayDatasetCreator
+from .dataset import DatasetCompounder, ReversiDataset, SelfPlayDatasetCreator
 from .mcts import PVMCTS
 from .nn import ReversiNet
 from .repository import HistoryRepo
@@ -94,6 +94,7 @@ class TotalTrainProcessor:
         model_train_config: NetworkTrainer.Config,
         use_old_dataset_ratio: float = 0.75,
         th_win_ratio: float = 0.6,
+        n_max_update_loop: int = 5,
         n_jobs: int = 1,
         seed: int = 42,
     ) -> None:
@@ -116,6 +117,8 @@ class TotalTrainProcessor:
             古いデータセットの利用率, default 0.75
         th_win_ratio: float, optional
             モデルを更新する際の勝率, default 0.6
+        n_max_update_loop : int, optional
+            モデル未更新の待機最大回数, default 5
         n_jobs : int, optional
             並列数, by default 1
         seed: int, optional
@@ -128,6 +131,7 @@ class TotalTrainProcessor:
         self._model_train_config = model_train_config
         self._dataset_compounder = DatasetCompounder(use_old_dataset_ratio)
         self._th_win_ratio = th_win_ratio
+        self._n_max_update_loop = n_max_update_loop
         self._n_jobs = n_jobs
         self._seed = seed
 
@@ -186,35 +190,49 @@ class TotalTrainProcessor:
             history
         )
 
-        # 自己対局によるデータセットの作成
-        print("Generating new dataset")
-        dataset = self._dataset_compounder.compound(
-            history.latest_dataset_path, dataset_builder, self._n_jobs, self._seed
-        )
-        loader = DataLoader(
-            dataset, batch_size=self._model_train_config.batch_size, shuffle=True
-        )
+        # 世代交代できるまで自己対局→学習
+        dataset: ReversiDataset | None = None
+        is_update = False
+        for _ in range(self._n_max_update_loop):
+            # 自己対局によるデータセットの作成
+            print("Generating new dataset")
+            if dataset is None:
+                dataset = self._dataset_compounder.compound_from_file(
+                    history.latest_dataset_path,
+                    dataset_builder,
+                    self._n_jobs,
+                    self._seed,
+                )
+            else:
+                dataset = self._dataset_compounder.compound(
+                    dataset_builder, dataset, self._n_jobs, self._seed
+                )
+            loader = DataLoader(
+                dataset, batch_size=self._model_train_config.batch_size, shuffle=True
+            )
 
-        # モデルの重みの更新
-        print("Run training")
-        with num_threads(self._n_jobs), count_elapsed():
-            network_trainer.train(loader)
+            # モデルの重みの更新
+            print("Run training")
+            with num_threads(self._n_jobs), count_elapsed():
+                network_trainer.train(loader)
 
-        # 評価
-        print("Run vs prev gen")
-        win_ratio = cvc_manager.play(n_eval_match, self._n_jobs, self._seed)
-        print(f"Win ratio: {win_ratio:.4f}")
-        history.add_train_result(win_ratio)
+            # 評価
+            print("Run vs prev gen")
+            win_ratio = cvc_manager.play(n_eval_match, self._n_jobs, self._seed)
+            print(f"Win ratio: {win_ratio:.4f}")
 
-        # 保存
-        is_update = win_ratio >= self._th_win_ratio
-        if is_update:
-            history.save()
-            if history.latest_model_path is not None:
-                model.save(history.latest_model_path)
-            network_trainer.plot_history(history.history_repo.loss_path)
-            if history.latest_dataset_path is not None:
-                dataset.save(history.latest_dataset_path)
+            is_update = win_ratio >= self._th_win_ratio
+            if is_update:
+                # 保存
+                history.add_train_result(win_ratio)
+                history.save()
+                if history.latest_model_path is not None:
+                    model.save(history.latest_model_path)
+                network_trainer.plot_history(history.history_repo.loss_path)
+                if history.latest_dataset_path is not None:
+                    dataset.save(history.latest_dataset_path)
+
+                break
 
         return history, is_update
 
@@ -240,12 +258,12 @@ class TotalTrainProcessor:
             model = ReversiNet(self._board_size)
 
         agent = PVMCTS.create(model, self._agent_config)
-        agent_vs = copy.deepcopy(agent)
+        prev_agent = copy.deepcopy(agent)
         dataset_builder = SelfPlayDatasetCreator.create(
-            self._board_size, agent, self._dataset_creator_config
+            self._board_size, prev_agent, self._dataset_creator_config
         )
         network_trainer = NetworkTrainer.create(model, self._model_train_config)
-        cvc_manager = CvCManager(self._board_size, agent_vs, agent)
+        cvc_manager = CvCManager(self._board_size, prev_agent, agent)
         return (model, dataset_builder, network_trainer, cvc_manager)
 
     def _set_seed(self) -> None:

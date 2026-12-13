@@ -3,6 +3,9 @@
 import tempfile
 from pathlib import Path
 
+import matplotlib
+
+matplotlib.use("Agg")
 import torch
 from matplotlib import pyplot as plt
 from pydantic import BaseModel, ConfigDict
@@ -41,7 +44,7 @@ class EarlyStopper:
         -----
         テンポラリファイルを削除する
         """
-        self._path.unlink()
+        self._path.unlink(missing_ok=True)
 
     def is_stop(self, loss: float, model: torch.nn.Module) -> bool:
         """
@@ -76,7 +79,8 @@ class EarlyStopper:
         model : torch.nn.Module
             モデル
         """
-        model.load_state_dict(torch.load(self._path))
+        if self._path.is_file():
+            model.load_state_dict(torch.load(self._path))
 
 
 class NetworkTrainer:
@@ -137,7 +141,14 @@ class NetworkTrainer:
         optimizer = optim.AdamW(
             model.parameters(), lr=config.lr, weight_decay=config.weight_decay
         )
-        return cls(model, optimizer, config.n_epoch, config.print_step)
+        return cls(
+            model,
+            optimizer,
+            config.n_epoch,
+            config.patience,
+            config.min_delta,
+            config.print_step,
+        )
 
     def __init__(
         self,
@@ -168,7 +179,7 @@ class NetworkTrainer:
         """
         self._model = model
         self._optimizer = optimizer
-        self._history: list[float] = []
+        self._history: list[tuple[float, float, float]] = []
         self._n_epoch = n_epoch
         self._stopper = EarlyStopper(patience, min_delta)
         self._print_step = print_step
@@ -189,15 +200,17 @@ class NetworkTrainer:
         for epoch in range(self._n_epoch):
             loss, value_loss, policy_loss = self._train_one_epoch(loader)
             if self._stopper.is_stop(loss, self._model):
-                self._stopper.restore_model(self._model)
                 break
 
-            self._history.append(loss)
+            self._history.append((loss, value_loss, policy_loss))
 
             if epoch % self._print_step == 0:
                 print(
                     f"Epoch [{epoch + 1}/{self._n_epoch}] - Loss: {loss:.6f} (Value Loss: {value_loss:.6f}, Policy Loss: {policy_loss:.6f})"
                 )
+
+        # 一番いいモデルに戻す
+        self._stopper.restore_model(self._model)
 
     def _train_one_epoch(
         self, dataloader: DataLoader[DatasetType]
@@ -291,12 +304,17 @@ class NetworkTrainer:
         path : Path
             保存するファイルのパス
         """
+        loss, value_loss, policy_loss = zip(*self._history)
+
         plt.figure(figsize=(10, 5))
-        plt.plot(self._history)
+        plt.plot(loss, label="total")
+        plt.plot(value_loss, label="value")
+        plt.plot(policy_loss, label="policy")
         plt.title("Training Loss")
         plt.xlabel("Epochs")
         plt.ylabel("Loss")
         plt.grid()
+        plt.legend(loc="upper right")
 
         path.parent.mkdir(parents=True, exist_ok=True)
         plt.savefig(path)

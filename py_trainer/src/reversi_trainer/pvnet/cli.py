@@ -29,17 +29,19 @@ class Config(BaseModel):
     n_vs_random_once : int
         ランダムとの勝率を出す際に行う対局数
     n_jobs : int, optional
-        並列数, by default 1
+        並列数
     seed : int
         乱数のシード
     dataset : SelfPlayDatasetCreator.Config
         データセットの設定
-    use_old_dataset_ratio : float, optional
-        古いデータセットの利用率, default 0.75
+    use_old_dataset_ratio : float
+        古いデータセットの利用率
     train : NetworkTrainer.Config
         モデル学習の設定
     th_win_ratio: float
         モデルを更新する際の勝率
+    n_max_update_loop : int
+        1サイクルにおける更新（自己対局→学習）の最大ループ数
     agent : PVMCTS.Config
         モンテカルロ木探索の設定
     """
@@ -54,6 +56,7 @@ class Config(BaseModel):
     use_old_dataset_ratio: float
     train: NetworkTrainer.Config
     th_win_ratio: float
+    n_max_update_loop: int
     agent: PVMCTS.Config
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -91,6 +94,7 @@ def main(config_file: Path) -> None:
         config.train,
         config.use_old_dataset_ratio,
         config.th_win_ratio,
+        config.n_max_update_loop,
         config.n_jobs,
         config.seed,
     )

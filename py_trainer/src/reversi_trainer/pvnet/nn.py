@@ -31,26 +31,6 @@ class ConvBlock(nn.Module):
         self._conv = nn.Conv2d(
             in_channels, out_channels, kernel_size=3, padding=1, stride=1, bias=False
         )
-        # DepthwiseSeparableConvolution
-        # self._conv = nn.Sequential(
-        #     nn.Conv2d(
-        #         in_channels,
-        #         in_channels,
-        #         kernel_size=3,
-        #         padding=1,
-        #         stride=1,
-        #         bias=False,
-        #         groups=in_channels,
-        #     ),
-        #     nn.Conv2d(
-        #         in_channels,
-        #         out_channels,
-        #         kernel_size=1,
-        #         stride=1,
-        #         padding=0,
-        #         bias=False,
-        #     ),
-        # )
         self._activate = nn.SiLU()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -72,6 +52,48 @@ class ConvBlock(nn.Module):
         return y
 
 
+class DyT(nn.Module):
+    """Dynamic Tanh"""
+
+    def __init__(self, n_channels: int, alpha_init_value: float = 0.5) -> None:
+        """
+        初期化
+
+        Parameters
+        ----------
+        n_channels : int
+            チャンネル数
+        alpha_init_value : float, optional
+            tanhの初期の傾き, by default 0.5
+        """
+        super().__init__()
+        self._alpha = nn.Parameter(torch.ones(1) * alpha_init_value)
+        self._weight = nn.Parameter(torch.ones(n_channels))
+        self._bias = nn.Parameter(torch.zeros(n_channels))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """
+        Forward process
+
+        Parameters
+        ----------
+        x : torch.Tensor
+            入力テンソル
+
+        Returns
+        -------
+        torch.Tensor
+            出力テンソル
+        """
+        y = torch.tanh(self._alpha * x)
+        y = (
+            y.flatten(start_dim=2) * self._weight[None, :, None]
+            + self._bias[None, :, None]
+        )
+        y = y.reshape(x.shape)
+        return y
+
+
 class ResidualBlock(nn.Module):
     """Residual Block"""
 
@@ -89,7 +111,7 @@ class ResidualBlock(nn.Module):
         super().__init__()
 
         n_conv = board_size // 2
-        self._norm = nn.LayerNorm([n_channels, board_size, board_size])
+        self._norm = DyT(n_channels)
         self._cov_blocks = nn.ModuleList(
             [ConvBlock(n_channels, n_channels) for _ in range(n_conv)]
         )
@@ -184,13 +206,15 @@ class ValueNet(nn.Module):
         super().__init__()
 
         self._board_size = board_size
+        self._hidden_size = (board_size // 2) ** 2
 
         self._conv = nn.Conv2d(
             n_channels, 1, kernel_size=1, stride=1, padding=0, bias=False
         )
         self._activate = nn.SiLU()
 
-        self._fc = nn.Linear(self._board_size * self._board_size, 1)
+        self._fc1 = nn.Linear(self._board_size * self._board_size, self._hidden_size)
+        self._fc2 = nn.Linear(self._hidden_size, 1)
         self._tanh = nn.Tanh()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -214,7 +238,9 @@ class ValueNet(nn.Module):
 
         y = y.reshape(n_batch, -1)
 
-        y = self._fc(y)
+        y = self._fc1(y)
+        y = self._activate(y)
+        y = self._fc2(y)
         y = self._tanh(y)
 
         return y

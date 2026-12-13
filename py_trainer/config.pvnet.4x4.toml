@@ -2,11 +2,12 @@ output_dir = "temporary/4x4"
 board_size = 4
 n_iter = 10
 n_vs_random_once = 10
-n_jobs = 5
+n_jobs = 6
 seed = 42
 
 use_old_dataset_ratio = 0.75
 th_win_ratio = 0.6
+n_max_update_loop = 20
 
 [dataset]
 n_game = 50

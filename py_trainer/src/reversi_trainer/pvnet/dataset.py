@@ -11,6 +11,7 @@ SelfPlayDatasetCreator
     自己対局の学習用データを作成する
 """
 
+import multiprocessing as mp
 import pickle
 from itertools import repeat
 from pathlib import Path
@@ -194,6 +195,7 @@ class SelfPlayDatasetCreator:
         policies: list[torch.Tensor] = []
         values: list[torch.Tensor] = []
 
+        ctx = mp.get_context("spawn")
         args = (
             repeat(None, self._n_game)
             if seed is None
@@ -206,6 +208,7 @@ class SelfPlayDatasetCreator:
             total=self._n_game,
             max_workers=n_jobs,
             desc="self play",
+            mp_context=ctx,
         ):
             boards.append(b)
             policies.append(p)
@@ -341,7 +344,7 @@ class DatasetCompounder:
         """
         self._old_ratio = old_ratio
 
-    def compound(
+    def compound_from_file(
         self,
         path: Path | None,
         creator: SelfPlayDatasetCreator,
@@ -349,7 +352,7 @@ class DatasetCompounder:
         seed: int | None = None,
     ) -> ReversiDataset:
         """
-        調合して返す
+        過去データ（ファイル保存済み）と調合して返す
 
         Parameters
         ----------
@@ -366,13 +369,44 @@ class DatasetCompounder:
         -------
         ReversiDataset
         """
-        dataset = creator.build(n_jobs, seed)
+        if path is not None and path.is_file():
+            dataset = ReversiDataset.load(path)
+        else:
+            dataset = None
+        return self.compound(creator, dataset, n_jobs, seed)
 
-        if path is None:
-            return dataset
+    def compound(
+        self,
+        creator: SelfPlayDatasetCreator,
+        dataset: ReversiDataset | None = None,
+        n_jobs: int = 1,
+        seed: int | None = None,
+    ) -> ReversiDataset:
+        """
+        過去データと調合する
 
-        (n_boards, n_policies, n_values) = dataset.get_all_data()
-        (o_boards, o_policies, o_values) = ReversiDataset.load(path).get_all_data()
+        Parameters
+        ----------
+        creator : SelfPlayDatasetCreator
+            データセット作成器
+        dataset : ReversiDataset | None ,optional
+            過去データでNoneの場合は過去データなし, default None
+        n_jobs : int, optional
+            並列数, default 1
+        seed : int | None, optional
+            乱数のシード, default None
+
+        Returns
+        -------
+        ReversiDataset
+            _description_
+        """
+        new_dataset = creator.build(n_jobs, seed)
+        if dataset is None:
+            return new_dataset
+
+        (n_boards, n_policies, n_values) = new_dataset.get_all_data()
+        (o_boards, o_policies, o_values) = dataset.get_all_data()
 
         # 重複なしで抽出
         old_N = len(o_boards)
