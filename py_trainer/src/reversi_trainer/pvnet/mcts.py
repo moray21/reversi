@@ -298,6 +298,7 @@ class PVMCTS(AiAgent, ActionEvaluator):
             ルートにノイズを追加する際の圧縮率, default 0.25
         """
         self._evaluator = evaluator
+        self._board_size = evaluator.board_size
         self._n_simulations = n_simulations
         self._c_puct = c_puct
         self._dirichlet_alpha = dirichlet_alpha
@@ -381,11 +382,11 @@ class PVMCTS(AiAgent, ActionEvaluator):
 
             # 終局判定
             if sim_state.is_game_over():
-                # 手番側が勝った場合は1, 負けた場合は-1, 引き分けは0
-                winner = sim_state.get_winner()
-                assert winner is not None
+                # ゲーム終了時の石の数
+                delta_stone = game_state.n_black() - game_state.n_white()
+                delta_stone = np.tanh(2 * delta_stone / (self._board_size**2))
                 current_turn = sim_state.get_turn()
-                leaf_value = float(winner * current_turn)
+                leaf_value = float(delta_stone * current_turn)
 
             # 終局でないなら再度手を進める
             else:

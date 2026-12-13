@@ -275,11 +275,11 @@ class SelfPlayDatasetCreator:
             game_state.put_disc(action[0], action[1])
             n_hands += 1
 
-        # ゲーム終了時の勝者判定 (1: 黒勝, -1: 白勝, 0: 引き分け)
-        winner = game_state.get_winner()
-        assert winner is not None
+        # ゲーム終了時の石の数
+        delta_stone = game_state.n_black() - game_state.n_white()
+        delta_stone = np.tanh(2 * delta_stone / (self._board_size**2))
 
-        # Valueなど の計算 (手番視点での勝敗 {-1, 0, 1})
+        # Valueなど の計算
         row_boards: list[torch.Tensor] = []
         row_policies: list[np.ndarray] = []
         row_values: list[float] = []
@@ -287,7 +287,7 @@ class SelfPlayDatasetCreator:
             sym_boards, sym_policies = self._get_symmetry(board, policy)
             row_boards.append(ary_to_tensor(np.array(sym_boards), turn))
             row_policies.extend(sym_policies)
-            row_values.extend([turn * winner] * len(sym_boards))
+            row_values.extend([turn * delta_stone] * len(sym_boards))
 
         return (
             torch.concat(row_boards, dim=0),
