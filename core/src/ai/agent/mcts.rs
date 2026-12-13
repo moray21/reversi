@@ -667,11 +667,10 @@ impl<E: PolicyValueEstimator> AiAgent for MctsAgent<E> {
 
 /// 終局盤面における現在手番視点の評価値（勝ち: 1.0, 負け: -1.0, 引き分け: 0.0）を返す
 fn terminal_value(state: &GameState) -> f32 {
-    match state.get_winner() {
-        Some(winner) if winner == state.turn => 1.0,
-        Some(_) => -1.0,
-        None => 0.0,
-    }
+    let delta_stone = state.board.n_black() - state.board.n_white();
+    let square_size = (state.board.size as u8).pow(2);
+    let value = 2.0 * delta_stone as f32 / square_size as f32;
+    value.tanh()
 }
 
 /// 推定器を使って合法手の正規化された事前確率と盤面評価値を計算する
