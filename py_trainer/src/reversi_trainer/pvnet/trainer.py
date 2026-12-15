@@ -181,7 +181,8 @@ class NetworkTrainer:
         self._optimizer = optimizer
         self._history: list[tuple[float, float, float]] = []
         self._n_epoch = n_epoch
-        self._stopper = EarlyStopper(patience, min_delta)
+        self._patience = patience
+        self._min_delta = min_delta
         self._print_step = print_step
 
     def train(self, loader: DataLoader[DatasetType]) -> None:
@@ -195,11 +196,12 @@ class NetworkTrainer:
         """
         # 初期化
         self._history = []
+        stopper = EarlyStopper(self._patience, self._min_delta)
 
         print("Training started")
         for epoch in range(self._n_epoch):
             loss, value_loss, policy_loss = self._train_one_epoch(loader)
-            if self._stopper.is_stop(loss, self._model):
+            if stopper.is_stop(loss, self._model):
                 break
 
             self._history.append((loss, value_loss, policy_loss))
@@ -210,7 +212,7 @@ class NetworkTrainer:
                 )
 
         # 一番いいモデルに戻す
-        self._stopper.restore_model(self._model)
+        stopper.restore_model(self._model)
 
     def _train_one_epoch(
         self, dataloader: DataLoader[DatasetType]

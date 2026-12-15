@@ -2,7 +2,7 @@ output_dir = "temporary/6x6"
 board_size = 6
 n_iter = 200
 n_vs_random_once = 50
-n_jobs = 7
+n_jobs = 6
 seed = 42
 
 use_old_dataset_ratio = 0.75
@@ -10,11 +10,11 @@ th_win_ratio = 0.5
 n_max_update_loop = 20
 
 [dataset]
-n_game = 500
+n_game = 250
 random_area_ratio = 1.0
 
 [train]
-n_epoch = 10
+n_epoch = 3
 batch_size = 64
 lr = 0.0001
 weight_decay = 0.001
