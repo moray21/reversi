@@ -23,7 +23,7 @@ min_delta = 0.001
 print_step = 1
 
 [agent]
-n_simulations = 320
+n_simulations = 1200
 c_puct = 1.414
 dirichlet_alpha = 0.3
 dirichlet_eps = 0.25
