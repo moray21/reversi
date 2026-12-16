@@ -6,7 +6,7 @@ n_jobs = 6
 seed = 42
 
 use_old_dataset_ratio = 0.75
-th_win_ratio = 0.5
+th_win_ratio = 0.6
 n_max_update_loop = 20
 
 [dataset]
