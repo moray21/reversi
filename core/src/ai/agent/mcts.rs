@@ -665,12 +665,13 @@ impl<E: PolicyValueEstimator> AiAgent for MctsAgent<E> {
 
 // ------------------------------ Helpers ------------------------------
 
-/// 終局盤面における現在手番視点の評価値（勝ち: 1.0, 負け: -1.0, 引き分け: 0.0）を返す
+/// 終局盤面における現在手番視点の評価値を返す
 fn terminal_value(state: &GameState) -> f32 {
-    let delta_stone = state.board.n_black() - state.board.n_white();
-    let square_size = (state.board.size as u8).pow(2);
+    let delta_stone = state.board.n_black() as i32 - state.board.n_white() as i32;
+    let square_size = (state.board.size as i32).pow(2);
+    let turn_sign = state.turn as i8 as f32;
     let value = 2.0 * delta_stone as f32 / square_size as f32;
-    value.tanh()
+    value.tanh() * turn_sign
 }
 
 /// 推定器を使って合法手の正規化された事前確率と盤面評価値を計算する
@@ -1041,6 +1042,32 @@ mod tests {
             let hand = ai.select_hand(&state);
             assert!(hand.is_some());
             assert!(state.get_legal_points().contains(&hand.unwrap()));
+        }
+
+        /// 白石が多い終局盤面でもu8アンダーフローせず手番視点の符号で評価すること
+        #[test]
+        fn test_terminal_value_respects_turn_without_underflow() {
+            let mut state = GameState::new(BoardSize::Size4);
+            state.board = Board::new(
+                BoardSize::Size4,
+                0x0000_0000_0000_0003,
+                0x0000_0000_0000_FFFC,
+            );
+            assert!(state.is_game_over());
+
+            state.turn = Disc::Black;
+            assert!(terminal_value(&state) < 0.0);
+
+            state.turn = Disc::White;
+            assert!(terminal_value(&state) > 0.0);
+
+            // 同数の場合は0.0
+            state.board = Board::new(
+                BoardSize::Size4,
+                0x0000_0000_0000_00FF,
+                0x0000_0000_0000_FF00,
+            );
+            assert_eq!(terminal_value(&state), 0.0);
         }
     }
 }
