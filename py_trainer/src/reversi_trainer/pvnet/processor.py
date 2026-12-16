@@ -193,7 +193,11 @@ class TotalTrainProcessor:
         # 世代交代できるまで自己対局→学習
         dataset: ReversiDataset | None = None
         is_update = False
-        for _ in range(self._n_max_update_loop):
+        step_seed = self._seed + history.step * 100_000
+        for loop_idx in range(self._n_max_update_loop):
+            loop_seed = step_seed + loop_idx * 10_000
+            eval_seed = loop_seed + 5_000
+
             # 自己対局によるデータセットの作成
             print("Generating new dataset")
             if dataset is None:
@@ -201,11 +205,11 @@ class TotalTrainProcessor:
                     history.latest_dataset_path,
                     dataset_builder,
                     self._n_jobs,
-                    self._seed,
+                    loop_seed,
                 )
             else:
                 dataset = self._dataset_compounder.compound(
-                    dataset_builder, dataset, self._n_jobs, self._seed
+                    dataset_builder, dataset, self._n_jobs, loop_seed
                 )
             loader = DataLoader(
                 dataset, batch_size=self._model_train_config.batch_size, shuffle=True
@@ -218,7 +222,7 @@ class TotalTrainProcessor:
 
             # 評価
             print("Run vs prev gen")
-            win_ratio = cvc_manager.play(n_eval_match, self._n_jobs, self._seed)
+            win_ratio = cvc_manager.play(n_eval_match, self._n_jobs, eval_seed)
             print(f"Win ratio: {win_ratio:.4f}")
 
             is_update = win_ratio >= self._th_win_ratio
@@ -257,13 +261,18 @@ class TotalTrainProcessor:
         else:
             model = ReversiNet(self._board_size)
 
-        agent = PVMCTS.create(model, self._agent_config)
-        prev_agent = copy.deepcopy(agent)
+        prev_model = copy.deepcopy(model)
+        selfplay_agent = PVMCTS.create(prev_model, self._agent_config)
         dataset_builder = SelfPlayDatasetCreator.create(
-            self._board_size, prev_agent, self._dataset_creator_config
+            self._board_size, selfplay_agent, self._dataset_creator_config
         )
         network_trainer = NetworkTrainer.create(model, self._model_train_config)
-        cvc_manager = CvCManager(self._board_size, prev_agent, agent)
+
+        # 評価対局ではディリクレノイズを無効化する
+        eval_config = self._agent_config.model_copy(update={"dirichlet_eps": 0.0})
+        eval_prev_agent = PVMCTS.create(prev_model, eval_config)
+        eval_agent = PVMCTS.create(model, eval_config)
+        cvc_manager = CvCManager(self._board_size, eval_prev_agent, eval_agent)
         return (model, dataset_builder, network_trainer, cvc_manager)
 
     def _set_seed(self) -> None:

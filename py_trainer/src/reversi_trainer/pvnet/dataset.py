@@ -291,7 +291,7 @@ class SelfPlayDatasetCreator:
 
         return (
             torch.concat(row_boards, dim=0),
-            torch.tensor(np.array(row_policies), dtype=torch.float64),
+            torch.tensor(np.array(row_policies), dtype=torch.float32),
             torch.tensor(row_values, dtype=torch.float32).unsqueeze(1),
         )
 
@@ -321,7 +321,7 @@ class SelfPlayDatasetCreator:
         t_policy = policy.T
 
         # 回転
-        for k in range(1, 4):
+        for k in range(4):
             sym_boards.append(np.rot90(board, k=k))
             sym_boards.append(np.rot90(t_board, k=k))
             sym_policies.append(np.rot90(policy, k=k))
@@ -408,12 +408,12 @@ class DatasetCompounder:
         (n_boards, n_policies, n_values) = new_dataset.get_all_data()
         (o_boards, o_policies, o_values) = dataset.get_all_data()
 
-        # 重複なしで抽出
+        # 古いデータを先頭から削減し、新しいデータを末尾に追加して保持する
         old_N = len(o_boards)
         cut_old_N = int(old_N * (1 - self._old_ratio))
 
-        boards = torch.concat((n_boards, o_boards[cut_old_N:]), dim=0)
-        policies = torch.concat((n_policies, o_policies[cut_old_N:]), dim=0)
-        values = torch.concat((n_values, o_values[cut_old_N:]), dim=0)
+        boards = torch.concat((o_boards[cut_old_N:], n_boards), dim=0)
+        policies = torch.concat((o_policies[cut_old_N:], n_policies), dim=0)
+        values = torch.concat((o_values[cut_old_N:], n_values), dim=0)
 
         return ReversiDataset(boards, policies, values)
