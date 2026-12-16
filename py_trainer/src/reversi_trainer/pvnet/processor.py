@@ -269,7 +269,9 @@ class TotalTrainProcessor:
         network_trainer = NetworkTrainer.create(model, self._model_train_config)
 
         # 評価対局ではディリクレノイズを無効化する
-        eval_config = self._agent_config.model_copy(update={"dirichlet_eps": 0.0})
+        eval_config = self._agent_config.model_copy(
+            update={"n_simulations": 600, "dirichlet_eps": 0.0}
+        )
         eval_prev_agent = PVMCTS.create(prev_model, eval_config)
         eval_agent = PVMCTS.create(model, eval_config)
         cvc_manager = CvCManager(self._board_size, eval_prev_agent, eval_agent)

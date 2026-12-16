@@ -385,8 +385,9 @@ class PVMCTS(AiAgent, ActionEvaluator):
                 # ゲーム終了時の石の数
                 delta_stone = sim_state.n_black() - sim_state.n_white()
                 delta_stone = np.tanh(2 * delta_stone / (self._board_size**2))
-                current_turn = sim_state.get_turn()
-                leaf_value = float(delta_stone * current_turn)
+                winner = sim_state.get_winner()
+                assert winner is not None
+                leaf_value = float(delta_stone * winner)
 
             # 終局でないなら再度手を進める
             else:
