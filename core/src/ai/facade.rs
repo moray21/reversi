@@ -158,7 +158,7 @@ fn build_ai(size: BoardSize, level: IntelligenceLevel) -> Box<dyn AiAgent> {
         // 普通
         (_, IntelligenceLevel::Average) => {
             let n_size = size as usize;
-            let n_simulations = (n_size * n_size - 4) * 10;
+            let n_simulations = 600;
             let config = MctsConfig::default().with_n_simulations(n_simulations);
             let ai = MctsAgent::from_onnx(size, config);
             Box::new(ai)
