@@ -491,6 +491,14 @@ impl<E: PolicyValueEstimator> MctsAgent<E> {
             return Ok((None, HashMap::new()));
         }
 
+        // シミュレーションなしならNNの結果をそのまま利用
+        if self.config.n_simulations == 0 {
+            let policy: HashMap<Point, f32> =
+                action_probs.iter().map(|&(p, v)| (p, v)).collect();
+            let best_action = policy.iter().max_by(|(_, a), (_, b)| a.total_cmp(b)).map(|(k, _)| *k);
+            return Ok((best_action, policy));
+        }
+
         // ディリクレノイズの追加（自己対局・探索用）
         if self.config.dirichlet_eps > 0.0 && self.config.dirichlet_alpha > 0.0 {
             let noise = sample_dirichlet(

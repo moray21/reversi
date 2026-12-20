@@ -5,7 +5,7 @@
 //! * `select_hand` - AIにより手を決定する
 use super::{
     AiAgent, EmptyCountSwitcher, EstablishedProcedureAgent, MctsAgent, MctsConfig, NegamaxAgent,
-    RandomAgent, StoneCountEvaluator,
+    StoneCountEvaluator,
 };
 use crate::{BoardSize, GameState, Point};
 use std::fmt;
@@ -154,10 +154,13 @@ pub fn select_hand(
 fn build_ai(size: BoardSize, level: IntelligenceLevel) -> Box<dyn AiAgent> {
     match (size, level) {
         // 弱め
-        (_, IntelligenceLevel::Low) => Box::new(RandomAgent::new(0)),
+        (_, IntelligenceLevel::Low) => {
+            let config = MctsConfig::default().with_n_simulations(0);
+            let ai = MctsAgent::from_onnx(size, config);
+            Box::new(ai)
+        }
         // 普通
         (_, IntelligenceLevel::Average) => {
-            let n_size = size as usize;
             let n_simulations = 600;
             let config = MctsConfig::default().with_n_simulations(n_simulations);
             let ai = MctsAgent::from_onnx(size, config);
@@ -165,8 +168,7 @@ fn build_ai(size: BoardSize, level: IntelligenceLevel) -> Box<dyn AiAgent> {
         }
         // 強め
         (_, IntelligenceLevel::High) => {
-            let n_size = size as usize;
-            let n_simulations = (n_size * n_size - 4) * 10;
+            let n_simulations = 600;
             let config = MctsConfig::default().with_n_simulations(n_simulations);
             let first_ai = MctsAgent::from_onnx(size, config);
             let evaluator = StoneCountEvaluator;
