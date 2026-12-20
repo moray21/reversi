@@ -1,7 +1,8 @@
 output_dir = "temporary/8x8"
 board_size = 8
-n_iter = 360
-n_vs_random_once = 10
+n_iter = 100
+n_vs_random_once = 1
+coef_draw = 0.5
 n_jobs = 6
 seed = 42
 
@@ -10,20 +11,20 @@ th_win_ratio = 0.5
 n_max_update_loop = 20
 
 [dataset]
-n_game = 450
-random_area_ratio = 1.5
+n_game = 500
+random_area_ratio = 2.5
 
 [train]
-n_epoch = 100
-batch_size = 32
+n_epoch = 3
+batch_size = 128
 lr = 0.0001
 weight_decay = 0.001
 patience = 10
 min_delta = 0.001
-print_step = 10
+print_step = 1
 
 [agent]
-n_simulations = 600
+n_simulations = 1200
 c_puct = 1.414
 dirichlet_alpha = 0.3
 dirichlet_eps = 0.25

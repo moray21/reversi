@@ -95,6 +95,7 @@ class TotalTrainProcessor:
         use_old_dataset_ratio: float = 0.75,
         th_win_ratio: float = 0.6,
         n_max_update_loop: int = 5,
+        coef_draw: float = 0.0,
         n_jobs: int = 1,
         seed: int = 42,
     ) -> None:
@@ -119,6 +120,8 @@ class TotalTrainProcessor:
             モデルを更新する際の勝率, default 0.6
         n_max_update_loop : int, optional
             モデル未更新の待機最大回数, default 5
+        coef_draw : float, optional
+            評価時に引き分けに付与するポイント, default 0.0
         n_jobs : int, optional
             並列数, by default 1
         seed: int, optional
@@ -132,6 +135,7 @@ class TotalTrainProcessor:
         self._dataset_compounder = DatasetCompounder(use_old_dataset_ratio)
         self._th_win_ratio = th_win_ratio
         self._n_max_update_loop = n_max_update_loop
+        self._coef_draw = coef_draw
         self._n_jobs = n_jobs
         self._seed = seed
 
@@ -274,7 +278,9 @@ class TotalTrainProcessor:
         )
         eval_prev_agent = PVMCTS.create(prev_model, eval_config)
         eval_agent = PVMCTS.create(model, eval_config)
-        cvc_manager = CvCManager(self._board_size, eval_prev_agent, eval_agent)
+        cvc_manager = CvCManager(
+            self._board_size, eval_prev_agent, eval_agent, self._coef_draw
+        )
         return (model, dataset_builder, network_trainer, cvc_manager)
 
     def _set_seed(self) -> None:

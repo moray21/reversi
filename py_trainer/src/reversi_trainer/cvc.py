@@ -96,7 +96,13 @@ class CvCRecord(BaseModel):
 class CvCManager:
     """CPU vs CPUを行うクラス"""
 
-    def __init__(self, board_size: int, player1: AiAgent, player2: AiAgent) -> None:
+    def __init__(
+        self,
+        board_size: int,
+        player1: AiAgent,
+        player2: AiAgent,
+        coef_draw: float = 0.0,
+    ) -> None:
         """
         初期化
 
@@ -108,9 +114,12 @@ class CvCManager:
             プレーヤー（黒）
         player2 : AiAgent
             プレーヤー（白）
+        coef_draw : float, optional
+            引き分けに付与するポイント, default 0.0
         """
         self._board_size = board_size
         self._players = {1: player1, -1: player2}
+        self._coef_draw = coef_draw
 
         self._history: list[float] = []
 
@@ -146,7 +155,9 @@ class CvCManager:
                 mp_context=ctx,
             )
         )
-        ratio = float(np.mean(winners == -1))
+        ratio = float(np.mean(winners == -1)) + self._coef_draw * float(
+            np.mean(winners == 0)
+        )
         return ratio
 
     def _run_1play(self, seed: int | None = None) -> int:

@@ -28,6 +28,8 @@ class Config(BaseModel):
         自己対局 -> 学習のループ数
     n_vs_random_once : int
         ランダムとの勝率を出す際に行う対局数
+    coef_draw : float
+        評価時に引き分けに付与するポイント
     n_jobs : int, optional
         並列数
     seed : int
@@ -50,6 +52,7 @@ class Config(BaseModel):
     board_size: int
     n_iter: int
     n_vs_random_once: int
+    coef_draw: float
     n_jobs: int
     seed: int
     dataset: SelfPlayDatasetCreator.Config
@@ -95,6 +98,7 @@ def main(config_file: Path) -> None:
         config.use_old_dataset_ratio,
         config.th_win_ratio,
         config.n_max_update_loop,
+        config.coef_draw,
         config.n_jobs,
         config.seed,
     )

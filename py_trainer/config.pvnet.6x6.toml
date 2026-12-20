@@ -2,6 +2,7 @@ output_dir = "temporary/6x6"
 board_size = 6
 n_iter = 64  # 65回目に黒に勝てなくなり終了
 n_vs_random_once = 50
+coef_draw = 0.0
 n_jobs = 6
 seed = 42
 
