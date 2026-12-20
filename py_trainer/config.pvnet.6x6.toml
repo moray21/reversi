@@ -1,6 +1,6 @@
 output_dir = "temporary/6x6"
 board_size = 6
-n_iter = 200
+n_iter = 64  # 65回目に黒に勝てなくなり終了
 n_vs_random_once = 50
 n_jobs = 6
 seed = 42
@@ -11,7 +11,7 @@ n_max_update_loop = 20
 
 [dataset]
 n_game = 250
-random_area_ratio = 1.0
+random_area_ratio = 2.0
 
 [train]
 n_epoch = 3
