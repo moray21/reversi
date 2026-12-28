@@ -2,16 +2,18 @@
 
 ## Project Overview
 
-下記特徴を持つオセロのアプリケーションを提供するリポジトリ
-- フロントエンド: React + Vite + Typescript
-- バックエンド: Rust
+下記特徴を持つオセロのアプリケーションおよび AI 学習環境を提供するリポジトリ
+- フロントエンド: React + Vite + Typescript (`ui/`)
+- バックエンド: Rust (`core/`, `relay/`)
 - フロントエンドとバックエンドの接続
-    - デスクトップアプリ: tauri
-    - webアプリ: WebAssembly
+    - デスクトップアプリ: tauri (`relay/tauri/`)
+    - webアプリ: WebAssembly (`relay/wasm/`)
+- AI 学習・評価: Python + uv (`py_trainer/`, `relay/pyo/`)
 
 
 ## Commands
 
+- Setup: `bash .agents/install.sh`
 - Lint & Type check: `cargo make check`
 - Format: `cargo make format`
 - Test: `cargo make test`
@@ -42,7 +44,9 @@
 
 ## Boundaries
 
-- `.env`などの隠しファイルやディレクトリを変更・コミットしない
+- `.env*` や認証情報を含む隠しファイル・ディレクトリは、ユーザーから明示的な指示・許可がない限り変更・コミットしない
+- Git 管理対象外のファイル・ディレクトリは、ユーザーから明示的な指示・許可がない限り参照・変更しない
+    - ただし、`design` ディレクトリは自由に作成・編集・参照してよい
 
 
 ## Workflow
@@ -58,7 +62,21 @@
 
 - `design/xxx/plan.md`に沿って実装を行う
 - コミットはなるべく細かく行う
+- コミット前にフォーマッタ・リンタ・型チェック・テストが通ることを確認する
 - コミットメッセージは簡潔に1文でまとめる
+
+
+### PR / Issue 運用
+
+- ワークスペーススキル（`.agents/skills/`）が導入されている場合は `pr-workflow` / `issue-workflow` に従う
+- **単独オーナー制約と安全ガード**:
+    - PR レビューイベントは `COMMENT` のみ使用する（`APPROVE` / `REQUEST_CHANGES` は禁止）
+    - 人間が関与したレビュースレッドは、ユーザーの明示承認なしに Resolve しない
+    - PR の最終マージおよび Issue の直接クローズはユーザーの判断・指示に従う
+- **PR 作成前チェック**:
+    - `cargo make format`
+    - `cargo make check`
+    - `cargo make test`
 
 
 ### レビュー
