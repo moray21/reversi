@@ -3,8 +3,11 @@
 //! # Functions
 //!
 //! * `select_hand` - AIにより手を決定する
-use super::{AiAgent, NegamaxAgent};
-use crate::{GameState, Point};
+use super::{
+    AiAgent, EmptyCountSwitcher, EstablishedProcedureAgent, MctsAgent, MctsConfig, NegamaxAgent,
+    StoneCountEvaluator,
+};
+use crate::{BoardSize, GameState, Point};
 use std::fmt;
 use std::str::FromStr;
 
@@ -132,23 +135,47 @@ pub fn select_hand(
     }
 
     // AIによる手番の決定
-    let point = match level {
-        // 弱め
-        IntelligenceLevel::Low => {
-            let mut ai = NegamaxAgent::from_rulebased(2);
-            ai.select_hand(&*game)
-        }
-        // 普通
-        IntelligenceLevel::Average => {
-            let mut ai = NegamaxAgent::from_rulebased(6);
-            ai.select_hand(&*game)
-        }
-        // 強め
-        IntelligenceLevel::High => {
-            let mut ai = NegamaxAgent::from_rulebased(12);
-            ai.select_hand(&*game)
-        }
-    };
+    let mut ai = build_ai(game.board.size, level);
+    let point = ai.select_hand(&*game);
 
     Ok(point)
+}
+
+/// 盤面のサイズやレベルに応じたエージェントを作成して返す
+///
+/// # Arguments
+///
+/// * `size` - 盤面のサイズ
+/// * `level` - AIの思考力
+///
+/// # Returns
+///
+/// * `Box<dyn AiAgent>`
+fn build_ai(size: BoardSize, level: IntelligenceLevel) -> Box<dyn AiAgent> {
+    match (size, level) {
+        // 弱め
+        (_, IntelligenceLevel::Low) => {
+            let config = MctsConfig::default().with_n_simulations(0);
+            let ai = MctsAgent::from_onnx(size, config);
+            Box::new(ai)
+        }
+        // 普通
+        (_, IntelligenceLevel::Average) => {
+            let n_simulations = 600;
+            let config = MctsConfig::default().with_n_simulations(n_simulations);
+            let ai = MctsAgent::from_onnx(size, config);
+            Box::new(ai)
+        }
+        // 強め
+        (_, IntelligenceLevel::High) => {
+            let n_simulations = 600;
+            let config = MctsConfig::default().with_n_simulations(n_simulations);
+            let first_ai = MctsAgent::from_onnx(size, config);
+            let evaluator = StoneCountEvaluator;
+            let second_ai = NegamaxAgent::<StoneCountEvaluator>::new(16, evaluator);
+            let th_count = 16;
+            let alternative_agent = EmptyCountSwitcher::new(first_ai, second_ai, th_count);
+            Box::new(EstablishedProcedureAgent::from_included(alternative_agent))
+        }
+    }
 }
