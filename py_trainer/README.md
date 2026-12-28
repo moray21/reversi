@@ -15,4 +15,13 @@ AIの強化学習を行うためのモジュール
 
 ## 学習の実行
 
-T.B.D
+```console
+$ uv run train /path/to/config.toml
+```
+
+
+## onnxモデルにエクスポート
+
+```console
+$ uv run export /path/to/model.pth
+```

@@ -1130,7 +1130,7 @@ wheels = [
 
 [[package]]
 name = "reversi-core"
-version = "0.1.0+dev"
+version = "0.1.0"
 source = { editable = "relay/pyo" }
 dependencies = [
     { name = "maturin" },

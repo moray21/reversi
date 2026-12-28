@@ -66,3 +66,9 @@ $ cargo make clean
 ```console
 $ cargo make --list-category-steps Custom
 ```
+
+### update maturin
+
+```console
+$ cargo make update
+```

@@ -3,7 +3,10 @@
 //! # Functions
 //!
 //! * `select_hand` - AIにより手を決定する
-use super::{AiAgent, EmptyCountSwitcher, EstablishedProcedureAgent, NegamaxAgent, RandomAgent};
+use super::{
+    AiAgent, EmptyCountSwitcher, EstablishedProcedureAgent, MctsAgent, MctsConfig, NegamaxAgent,
+    StoneCountEvaluator,
+};
 use crate::{BoardSize, GameState, Point};
 use std::fmt;
 use std::str::FromStr;
@@ -151,18 +154,26 @@ pub fn select_hand(
 fn build_ai(size: BoardSize, level: IntelligenceLevel) -> Box<dyn AiAgent> {
     match (size, level) {
         // 弱め
-        (_, IntelligenceLevel::Low) => Box::new(RandomAgent::new(0)),
+        (_, IntelligenceLevel::Low) => {
+            let config = MctsConfig::default().with_n_simulations(0);
+            let ai = MctsAgent::from_onnx(size, config);
+            Box::new(ai)
+        }
         // 普通
-        (BoardSize::Size4, IntelligenceLevel::Average) => Box::new(NegamaxAgent::from_rulebased(6)),
         (_, IntelligenceLevel::Average) => {
-            let alternative_agent = NegamaxAgent::from_rulebased(6);
-            Box::new(EstablishedProcedureAgent::from_included(alternative_agent))
+            let n_simulations = 600;
+            let config = MctsConfig::default().with_n_simulations(n_simulations);
+            let ai = MctsAgent::from_onnx(size, config);
+            Box::new(ai)
         }
         // 強め
         (_, IntelligenceLevel::High) => {
-            let first_ai = NegamaxAgent::from_rulebased(8);
-            let second_ai = NegamaxAgent::from_rulebased(12);
-            let th_count = 12;
+            let n_simulations = 600;
+            let config = MctsConfig::default().with_n_simulations(n_simulations);
+            let first_ai = MctsAgent::from_onnx(size, config);
+            let evaluator = StoneCountEvaluator;
+            let second_ai = NegamaxAgent::<StoneCountEvaluator>::new(16, evaluator);
+            let th_count = 16;
             let alternative_agent = EmptyCountSwitcher::new(first_ai, second_ai, th_count);
             Box::new(EstablishedProcedureAgent::from_included(alternative_agent))
         }
