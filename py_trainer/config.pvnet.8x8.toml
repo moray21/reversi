@@ -1,6 +1,6 @@
 output_dir = "temporary/8x8"
 board_size = 8
-n_iter = 100
+n_iter = 22
 n_vs_random_once = 1
 coef_draw = 0.5
 n_jobs = 6
