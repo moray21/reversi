@@ -1,21 +1,37 @@
-name: Rust CI
+name: CI
 
 on:
   pull_request:
-    types: [opened, synchronize]
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
-  ci_rust:
-    name: Check, Lint, Test & Coverage
-
+  rust-check:
+    name: Rust Check, Lint, Test & Coverage
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     permissions:
+      contents: read
       pull-requests: write
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install system dependencies
         run: |
@@ -32,6 +48,10 @@ jobs:
         uses: dtolnay/rust-toolchain@nightly
         with:
           components: llvm-tools-preview, clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
 
@@ -55,23 +75,134 @@ jobs:
             echo "COVERAGE_SUMMARY<<EOF"
             cat coverage-summary.txt
             echo "EOF"
-          } >> $GITHUB_ENV
+          } >> "$GITHUB_ENV"
 
-      # 出力
+      # ジョブサマリーへの出力
       - name: Write to Job Summary
         run: |
-          echo "### 📊 Code Coverage Summary" >> $GITHUB_STEP_SUMMARY
-          echo '```text' >> $GITHUB_STEP_SUMMARY
-          cat coverage-summary.txt >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo "### 📊 Rust Code Coverage Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          cat coverage-summary.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
 
-      # Pull Requestのコメント欄にカバレッジ結果を投稿
+      # Pull Request のコメント欄にカバレッジ結果を投稿
       - name: Comment Coverage on PR
+        if: github.event_name == 'pull_request'
         uses: marocchino/sticky-pull-request-comment@v2
         with:
           header: coverage
           message: |
-            ### 📊 Code Coverage Summary
+            ### 📊 Rust Code Coverage Summary
             ```text
             ${{ env.COVERAGE_SUMMARY }}
             ```
+
+  python-check:
+    name: Python Lint, Type Check, Test & Coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # relay/pyo (maturin) のビルドに必要な Rust ツールチェーンを導入
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Check lockfile
+        run: uv lock --check
+
+      - name: Sync dependencies
+        run: uv sync --all-groups --frozen
+
+      - name: Lint with ruff
+        run: uv run ruff check
+
+      - name: Check formatting with ruff
+        run: uv run ruff format --check
+
+      - name: Type check with ty
+        run: uv run ty check
+
+      # テスト未存在（exit code 5）の場合は許容してサマリーに出力する
+      - name: Run tests with coverage
+        run: |
+          set +e
+          uv run pytest --cov=py_trainer/src --cov-report=term-missing > python-coverage-summary.txt 2>&1
+          status=$?
+          set -e
+          cat python-coverage-summary.txt
+          if [ "$status" -eq 5 ]; then
+            echo "テストはまだありません（0件）。今後テスト追加時にカバレッジが計測されます。" > python-coverage-summary.txt
+          elif [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
+          {
+            echo "PY_COVERAGE_SUMMARY<<EOF"
+            cat python-coverage-summary.txt
+            echo "EOF"
+          } >> "$GITHUB_ENV"
+
+      - name: Write to Job Summary
+        run: |
+          echo "### 🐍 Python Code Coverage Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          cat python-coverage-summary.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comment Coverage on PR
+        if: github.event_name == 'pull_request'
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          header: python-coverage
+          message: |
+            ### 🐍 Python Code Coverage Summary
+            ```text
+            ${{ env.PY_COVERAGE_SUMMARY }}
+            ```
+
+  ui-check:
+    name: UI Lint, Type Check & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ui
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check and build
+        run: npm run build
