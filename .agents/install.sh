@@ -69,9 +69,20 @@ if [[ ${#missing_cargo_tools[@]} -gt 0 ]]; then
   fi
 
   if command -v cargo-binstall >/dev/null 2>&1; then
-    cargo binstall --no-confirm --disable-telemetry "${missing_cargo_tools[@]}"
-  else
-    cargo install --locked "${missing_cargo_tools[@]}"
+    if ! cargo binstall --no-confirm --disable-telemetry --locked "${missing_cargo_tools[@]}"; then
+      echo "WARNING: cargo binstall failed; falling back to cargo install for remaining tools." >&2
+    fi
+  fi
+
+  remaining_cargo_tools=()
+  for tool in "${missing_cargo_tools[@]}"; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+      remaining_cargo_tools+=("$tool")
+    fi
+  done
+
+  if [[ ${#remaining_cargo_tools[@]} -gt 0 ]]; then
+    cargo install --locked "${remaining_cargo_tools[@]}"
   fi
 fi
 
