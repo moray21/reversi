@@ -1,6 +1,8 @@
 name: CI
 
 on:
+  push:
+    branches: ["main"]
   pull_request:
     types: [opened, synchronize, reopened]
 
@@ -40,10 +42,11 @@ jobs:
             librsvg2-dev \
             patchelf
 
-      # llvm-tools-preview と clippy を有効化
+      # llvm-tools-preview と clippy を有効化（キャッシュ安定化のため nightly の日付を固定）
       - name: Set up Rust toolchain
-        uses: dtolnay/rust-toolchain@nightly
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: nightly-2026-12-30
           components: llvm-tools-preview, clippy
 
       - name: Cache Cargo artifacts
@@ -67,7 +70,7 @@ jobs:
       # カバレッジの計測
       - name: Generate Coverage Summary
         run: |
-          cargo +nightly llvm-cov --doctests --workspace --summary-only > coverage-summary.txt
+          cargo llvm-cov --doctests --workspace --summary-only > coverage-summary.txt
           {
             echo "COVERAGE_SUMMARY<<EOF"
             cat coverage-summary.txt
