@@ -425,19 +425,19 @@ export function useReversi() {
   // 感想戦での手数移動（未分岐時のみ）
   const goToReviewStep = useCallback(
     (step: number) => {
-      if (isForked) return;
+      if (isForked || isAiThinking || isAnimatingMove) return;
       const clamped = Math.max(0, Math.min(step, historyList.length - 1));
       setReviewStep(clamped);
       setLastMove(null);
       setFlippingDiscs(new Map());
     },
-    [isForked, historyList.length]
+    [isForked, isAiThinking, isAnimatingMove, historyList.length]
   );
 
   // 感想戦でのマスクリック処理（分岐開始または分岐中の一手）
   const handleReviewCellClick = useCallback(
     async (row: number, col: number) => {
-      if (isAiThinking || isAnimatingMove) return;
+      if (stateRef.current.isAiThinking || isAiThinking || isAnimatingMove) return;
       const backend = getBackend();
       if (!backend) return;
 
@@ -451,11 +451,14 @@ export function useReversi() {
           if (!isLegal) return;
 
           setIsLoading(true);
-          await backend.forkAt(reviewStep);
+          const forkedState = await backend.forkAt(reviewStep);
+          setGameState(forkedState);
+          stateRef.current.gameState = forkedState;
           setIsForked(true);
           setForkedStep(reviewStep);
+          setLastMove(null);
 
-          const prevSnap = cloneBoard(currentState.board);
+          const prevSnap = cloneBoard(forkedState.board);
           const res = await backend.putDisc(row, col);
           setIsLoading(false);
           await applyNewStateWithAnimation(res, prevSnap, true);
@@ -501,7 +504,7 @@ export function useReversi() {
 
   // 感想戦でのAI着手処理（分岐開始または分岐中の一手）
   const handleReviewAiMove = useCallback(async () => {
-    if (isAiThinking || isAnimatingMove) return;
+    if (stateRef.current.isAiThinking || isAiThinking || isAnimatingMove) return;
     const backend = getBackend();
     if (!backend) return;
 
@@ -519,11 +522,14 @@ export function useReversi() {
           requestAnimationFrame(() => setTimeout(resolve, 80))
         );
 
-        await backend.forkAt(reviewStep);
+        const forkedState = await backend.forkAt(reviewStep);
+        setGameState(forkedState);
+        stateRef.current.gameState = forkedState;
         setIsForked(true);
         setForkedStep(reviewStep);
+        setLastMove(null);
 
-        const prevSnap = cloneBoard(currentState.board);
+        const prevSnap = cloneBoard(forkedState.board);
         const minThinkMs = 400;
         const startTime = performance.now();
         const res = await backend.putByAi('high');
