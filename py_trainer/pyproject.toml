@@ -34,3 +34,6 @@ train = "reversi_trainer.cli:cli"
 
 [tool.uv.sources]
 reversi-core = { workspace = true }
+torch = [
+    { index = "pytorch-cpu", marker = "sys_platform == 'linux'" },
+]
