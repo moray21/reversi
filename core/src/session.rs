@@ -217,8 +217,6 @@ impl GameSession {
         let hold = self.hold_state.take().ok_or("Not in forked mode")?;
         let step = self.forked_step.take().unwrap_or(0);
         self.main_state = hold;
-        self.hold_state = None;
-        self.forked_step = None;
         Ok(step)
     }
 
