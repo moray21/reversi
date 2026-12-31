@@ -28,7 +28,7 @@ impl<E: Evaluator> NegamaxAgent<E> {
     ///
     /// # Arguments
     ///
-    /// * `depth` - 探索する深さ
+    /// * `depth` - 探索する深さ（0 が指定された場合は 1 として扱う）
     /// * `evaluator` - 評価関数のインスタンス
     ///
     /// # Examples
@@ -40,9 +40,16 @@ impl<E: Evaluator> NegamaxAgent<E> {
     /// let mut state = GameState::new(BoardSize::Size8);
     /// let mut ai = NegamaxAgent::new(1, MobilityEvaluator);
     /// assert_eq!(ai.select_hand(&state), Some(Point { row: 5, col: 4 }));
+    ///
+    /// // depth=0 は 1 として扱われ、アンダーフローせず 1 手読みの結果を返す
+    /// let mut zero_depth_ai = NegamaxAgent::new(0, MobilityEvaluator);
+    /// assert_eq!(zero_depth_ai.select_hand(&state), Some(Point { row: 5, col: 4 }));
     /// ```
     pub fn new(depth: u32, evaluator: E) -> Self {
-        Self { depth, evaluator }
+        Self {
+            depth: depth.max(1),
+            evaluator,
+        }
     }
 
     /// ネガマックス法による再帰探索
@@ -101,7 +108,7 @@ impl NegamaxAgent<RuleBaseEvaluator> {
     ///
     /// # Arguments
     ///
-    /// * `depth` - 探索する深さ
+    /// * `depth` - 探索する深さ（0 が指定された場合は 1 として扱う）
     ///
     /// # Returns
     ///
@@ -168,7 +175,7 @@ impl<E: Evaluator> AiAgent for NegamaxAgent<E> {
 
         let disc = state.turn;
         for point in legal_points {
-            // 1手進めた盤面を作成し評価
+            // 1手進めた盤面を作成し評価（new で depth >= 1 が保証されているためアンダーフローしない）
             let mut next_board = state.board.clone();
             next_board.put_disc(point, disc);
             let score = -self.negamax(&next_board, self.depth - 1, -beta, -alpha, disc.opposite());
@@ -184,5 +191,37 @@ impl<E: Evaluator> AiAgent for NegamaxAgent<E> {
         }
 
         Some(best_point)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::board::BoardSize;
+
+    #[test]
+    fn new_clamps_zero_depth_to_one() {
+        let state = GameState::new(BoardSize::Size8);
+        let mut zero_ai = NegamaxAgent::new(0, MobilityEvaluator);
+        let mut one_ai = NegamaxAgent::new(1, MobilityEvaluator);
+
+        assert_eq!(zero_ai.depth, 1);
+        assert_eq!(zero_ai.select_hand(&state), one_ai.select_hand(&state));
+    }
+
+    #[test]
+    fn from_rulebased_clamps_zero_depth_to_one() {
+        let state = GameState::new(BoardSize::Size8);
+        let mut zero_ai = NegamaxAgent::from_rulebased(0);
+        let mut one_ai = NegamaxAgent::from_rulebased(1);
+
+        assert_eq!(zero_ai.depth, 1);
+        assert_eq!(zero_ai.select_hand(&state), one_ai.select_hand(&state));
+    }
+
+    #[test]
+    fn new_preserves_positive_depth() {
+        assert_eq!(NegamaxAgent::new(1, MobilityEvaluator).depth, 1);
+        assert_eq!(NegamaxAgent::new(3, MobilityEvaluator).depth, 3);
     }
 }
