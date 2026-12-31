@@ -175,7 +175,7 @@ impl<E: Evaluator> AiAgent for NegamaxAgent<E> {
 
         let disc = state.turn;
         for point in legal_points {
-            // 1手進めた盤面を作成し評価（NonZeroU32 により depth >= 1 が型で保証される）
+            // 1手進めた盤面を作成し評価
             let mut next_board = state.board.clone();
             next_board.put_disc(point, disc);
             let score = -self.negamax(
