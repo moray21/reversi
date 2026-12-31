@@ -442,14 +442,17 @@ export function useReversi() {
       if (!backend) return;
 
       try {
-        if (!isForked) {
-          const currentState = historyList[reviewStep] ?? gameState;
-          if (currentState.is_game_over) return;
-          const isLegal = (currentState.legal_points || []).some(
-            ([r, c]) => r === row && c === col
-          );
-          if (!isLegal) return;
+        const targetState = isForked
+          ? gameState
+          : (historyList[reviewStep] ?? gameState);
+        if (targetState.is_game_over) return;
+        const isLegal = (targetState.legal_points || []).some(
+          ([r, c]) => r === row && c === col
+        );
+        if (!isLegal) return;
 
+        let prevSnap: number[][];
+        if (!isForked) {
           setIsLoading(true);
           const forkedState = await backend.forkAt(reviewStep);
           setGameState(forkedState);
@@ -457,31 +460,20 @@ export function useReversi() {
           setIsForked(true);
           setForkedStep(reviewStep);
           setLastMove(null);
-
-          const prevSnap = cloneBoard(forkedState.board);
-          const res = await backend.putDisc(row, col);
-          setIsLoading(false);
-          await applyNewStateWithAnimation(res, prevSnap, true);
-
-          if (res.consecutive_passes === 1 && !res.is_game_over) {
-            const passedColor = (-res.turn) as DiscColor;
-            await triggerPassOverlay(passedColor, 'pvp', 1);
-          }
+          prevSnap = cloneBoard(forkedState.board);
         } else {
-          if (gameState.is_game_over) return;
-          const isLegal = (gameState.legal_points || []).some(
-            ([r, c]) => r === row && c === col
-          );
-          if (!isLegal) return;
+          prevSnap = cloneBoard(gameState.board);
+        }
 
-          const prevSnap = cloneBoard(gameState.board);
-          const res = await backend.putDisc(row, col);
-          await applyNewStateWithAnimation(res, prevSnap, true);
+        const res = await backend.putDisc(row, col);
+        if (!isForked) {
+          setIsLoading(false);
+        }
+        await applyNewStateWithAnimation(res, prevSnap, true);
 
-          if (res.consecutive_passes === 1 && !res.is_game_over) {
-            const passedColor = (-res.turn) as DiscColor;
-            await triggerPassOverlay(passedColor, 'pvp', 1);
-          }
+        if (res.consecutive_passes === 1 && !res.is_game_over) {
+          const passedColor = (-res.turn) as DiscColor;
+          await triggerPassOverlay(passedColor, 'pvp', 1);
         }
       } catch (e) {
         showToastMessage(String(e), true);
