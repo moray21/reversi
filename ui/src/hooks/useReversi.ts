@@ -509,76 +509,50 @@ export function useReversi() {
     if (!backend) return;
 
     try {
+      const targetState = isForked
+        ? gameState
+        : (historyList[reviewStep] ?? gameState);
+      if (targetState.is_game_over || !targetState.legal_points?.length) return;
+
+      setIsAiThinking(true);
+      stateRef.current.isAiThinking = true;
+      const colorName = targetState.turn === 1 ? '黒' : '白';
+      showToastMessage(`🤖 AI (${colorName}) が次の手を計算しています...`, false);
+
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => setTimeout(resolve, 80))
+      );
+
+      let prevSnap: number[][];
       if (!isForked) {
-        const currentState = historyList[reviewStep] ?? gameState;
-        if (currentState.is_game_over || !currentState.legal_points?.length) return;
-
-        setIsAiThinking(true);
-        stateRef.current.isAiThinking = true;
-        const colorName = currentState.turn === 1 ? '黒' : '白';
-        showToastMessage(`🤖 AI (${colorName}) が次の手を計算しています...`, false);
-
-        await new Promise((resolve) =>
-          requestAnimationFrame(() => setTimeout(resolve, 80))
-        );
-
         const forkedState = await backend.forkAt(reviewStep);
         setGameState(forkedState);
         stateRef.current.gameState = forkedState;
         setIsForked(true);
         setForkedStep(reviewStep);
         setLastMove(null);
-
-        const prevSnap = cloneBoard(forkedState.board);
-        const minThinkMs = 400;
-        const startTime = performance.now();
-        const res = await backend.putByAi('high');
-        const elapsed = performance.now() - startTime;
-        if (elapsed < minThinkMs) {
-          await new Promise((r) => setTimeout(r, minThinkMs - elapsed));
-        }
-
-        setIsAiThinking(false);
-        stateRef.current.isAiThinking = false;
-        showToastMessage('', true);
-
-        await applyNewStateWithAnimation(res, prevSnap, true);
-
-        if (res.consecutive_passes === 1 && !res.is_game_over) {
-          const passedColor = (-res.turn) as DiscColor;
-          await triggerPassOverlay(passedColor, 'pvp', 1);
-        }
+        prevSnap = cloneBoard(forkedState.board);
       } else {
-        if (gameState.is_game_over || !gameState.legal_points?.length) return;
+        prevSnap = cloneBoard(gameState.board);
+      }
 
-        setIsAiThinking(true);
-        stateRef.current.isAiThinking = true;
-        const colorName = gameState.turn === 1 ? '黒' : '白';
-        showToastMessage(`🤖 AI (${colorName}) が次の手を計算しています...`, false);
+      const minThinkMs = 400;
+      const startTime = performance.now();
+      const res = await backend.putByAi('high');
+      const elapsed = performance.now() - startTime;
+      if (elapsed < minThinkMs) {
+        await new Promise((r) => setTimeout(r, minThinkMs - elapsed));
+      }
 
-        await new Promise((resolve) =>
-          requestAnimationFrame(() => setTimeout(resolve, 80))
-        );
+      setIsAiThinking(false);
+      stateRef.current.isAiThinking = false;
+      showToastMessage('', true);
 
-        const prevSnap = cloneBoard(gameState.board);
-        const minThinkMs = 400;
-        const startTime = performance.now();
-        const res = await backend.putByAi('high');
-        const elapsed = performance.now() - startTime;
-        if (elapsed < minThinkMs) {
-          await new Promise((r) => setTimeout(r, minThinkMs - elapsed));
-        }
+      await applyNewStateWithAnimation(res, prevSnap, true);
 
-        setIsAiThinking(false);
-        stateRef.current.isAiThinking = false;
-        showToastMessage('', true);
-
-        await applyNewStateWithAnimation(res, prevSnap, true);
-
-        if (res.consecutive_passes === 1 && !res.is_game_over) {
-          const passedColor = (-res.turn) as DiscColor;
-          await triggerPassOverlay(passedColor, 'pvp', 1);
-        }
+      if (res.consecutive_passes === 1 && !res.is_game_over) {
+        const passedColor = (-res.turn) as DiscColor;
+        await triggerPassOverlay(passedColor, 'pvp', 1);
       }
     } catch (e) {
       setIsAiThinking(false);
