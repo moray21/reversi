@@ -43,7 +43,6 @@ export function useReversi() {
   const [flippingDiscs, setFlippingDiscs] = useState<
     Map<string, FlippingDiscInfo>
   >(new Map());
-  const flipCleanupTimerRef = useRef<number | null>(null);
 
   // UI・通知ステート
   const [message, setMessage] = useState<string>('');
@@ -81,13 +80,76 @@ export function useReversi() {
     };
   }, [currentSize, gameMode, playerColor, aiLevel, gameState, isAiThinking]);
 
-  // 進行中の非同期処理を無効化するための世代トークン
+  // 進行中の非同期処理を無効化するための世代トークンとタイマー管理
   const generationRef = useRef<number>(0);
+  const pendingTimersRef = useRef<Set<() => void>>(new Set());
+
+  const clearPendingTimers = useCallback(() => {
+    const cancellers = Array.from(pendingTimersRef.current);
+    pendingTimersRef.current.clear();
+    cancellers.forEach((cancel) => cancel());
+  }, []);
+
+  const waitMs = useCallback((ms: number): Promise<boolean> => {
+    return new Promise((resolve) => {
+      const cancel = () => {
+        window.clearTimeout(timerId);
+        pendingTimersRef.current.delete(cancel);
+        resolve(false);
+      };
+      const timerId = window.setTimeout(() => {
+        pendingTimersRef.current.delete(cancel);
+        resolve(true);
+      }, ms);
+      pendingTimersRef.current.add(cancel);
+    });
+  }, []);
+
+  const waitFrameThenMs = useCallback((ms: number): Promise<boolean> => {
+    return new Promise((resolve) => {
+      let frameId: number | null = null;
+      let timerId: number | null = null;
+      let cancelled = false;
+
+      const cancel = () => {
+        cancelled = true;
+        if (frameId !== null) {
+          cancelAnimationFrame(frameId);
+          frameId = null;
+        }
+        if (timerId !== null) {
+          window.clearTimeout(timerId);
+          timerId = null;
+        }
+        pendingTimersRef.current.delete(cancel);
+        resolve(false);
+      };
+
+      pendingTimersRef.current.add(cancel);
+      frameId = requestAnimationFrame(() => {
+        frameId = null;
+        if (cancelled) return;
+        timerId = window.setTimeout(() => {
+          timerId = null;
+          pendingTimersRef.current.delete(cancel);
+          resolve(true);
+        }, ms);
+      });
+    });
+  }, []);
+
+  const clearMessageTimer = useCallback(() => {
+    if (messageTimerRef.current !== null) {
+      window.clearTimeout(messageTimerRef.current);
+      messageTimerRef.current = null;
+    }
+  }, []);
 
   const nextGeneration = useCallback(() => {
     generationRef.current += 1;
+    clearPendingTimers();
     return generationRef.current;
-  }, []);
+  }, [clearPendingTimers]);
 
   const isStaleGeneration = useCallback((gen: number) => {
     return generationRef.current !== gen;
@@ -103,19 +165,19 @@ export function useReversi() {
   }, []);
 
   // トーストメッセージ表示
-  const showToastMessage = useCallback((text: string, autoClear = true) => {
-    if (messageTimerRef.current) {
-      window.clearTimeout(messageTimerRef.current);
-      messageTimerRef.current = null;
-    }
-    setMessage(text);
-    if (text && autoClear) {
-      messageTimerRef.current = window.setTimeout(() => {
-        setMessage('');
-        messageTimerRef.current = null;
-      }, 3500);
-    }
-  }, []);
+  const showToastMessage = useCallback(
+    (text: string, autoClear = true) => {
+      clearMessageTimer();
+      setMessage(text);
+      if (text && autoClear) {
+        messageTimerRef.current = window.setTimeout(() => {
+          setMessage('');
+          messageTimerRef.current = null;
+        }, 3500);
+      }
+    },
+    [clearMessageTimer]
+  );
 
   // 進行中の非同期処理・一時演出を無効化して初期化する
   const cancelPendingActions = useCallback(() => {
@@ -146,17 +208,17 @@ export function useReversi() {
       const passText = `${stoneEmoji} ${colorStr}${roleStr}は打てる場所がないためパスします`;
 
       showToastMessage(`${stoneEmoji} ${colorStr}${roleStr}がパスしました`, true);
-      await new Promise((r) => setTimeout(r, 250));
-      if (isStaleGeneration(gen)) return false;
+      const waitedShow = await waitMs(250);
+      if (!waitedShow || isStaleGeneration(gen)) return false;
 
       setPassInfo({ visible: true, text: passText });
-      await new Promise((r) => setTimeout(r, 1200));
-      if (isStaleGeneration(gen)) return false;
+      const waitedHide = await waitMs(1200);
+      if (!waitedHide || isStaleGeneration(gen)) return false;
 
       setPassInfo({ visible: false, text: '' });
       return true;
     },
-    [isStaleGeneration, showToastMessage]
+    [isStaleGeneration, showToastMessage, waitMs]
   );
 
   // 盤面更新と石の反転アニメーション適用
@@ -168,11 +230,6 @@ export function useReversi() {
       gen: number = generationRef.current
     ): Promise<boolean> => {
       if (isStaleGeneration(gen)) return false;
-
-      if (flipCleanupTimerRef.current) {
-        window.clearTimeout(flipCleanupTimerRef.current);
-        flipCleanupTimerRef.current = null;
-      }
 
       const { placed, flippedSet } = detectBoardChanges(
         prevBoardSnapshot,
@@ -202,8 +259,8 @@ export function useReversi() {
         setGameState(intermediateState);
         stateRef.current.gameState = nextState;
 
-        await new Promise((r) => setTimeout(r, 300));
-        if (isStaleGeneration(gen)) return false;
+        const waitedFirst = await waitMs(300);
+        if (!waitedFirst || isStaleGeneration(gen)) return false;
 
         // 第2段階: 反転アニメーションを開始
         const flipMap = new Map<string, FlippingDiscInfo>();
@@ -220,8 +277,8 @@ export function useReversi() {
         setFlippingDiscs(flipMap);
         setGameState(nextState);
 
-        await new Promise((r) => setTimeout(r, 550));
-        if (isStaleGeneration(gen)) return false;
+        const waitedSecond = await waitMs(550);
+        if (!waitedSecond || isStaleGeneration(gen)) return false;
 
         setFlippingDiscs(new Map());
         setIsAnimatingMove(false);
@@ -236,7 +293,7 @@ export function useReversi() {
       }
       return true;
     },
-    [isStaleGeneration]
+    [isStaleGeneration, waitMs]
   );
 
   // AIの自動着手ループ（連続パス時も継続）
@@ -263,10 +320,8 @@ export function useReversi() {
             false
           );
 
-          await new Promise((resolve) =>
-            requestAnimationFrame(() => setTimeout(resolve, 120))
-          );
-          if (isStaleGeneration(gen)) return;
+          const waitedFrame = await waitFrameThenMs(120);
+          if (!waitedFrame || isStaleGeneration(gen)) return;
 
           const prevSnap = cloneBoard(stateRef.current.gameState.board);
 
@@ -277,8 +332,8 @@ export function useReversi() {
 
           const elapsed = performance.now() - startTime;
           if (elapsed < minThinkMs) {
-            await new Promise((r) => setTimeout(r, minThinkMs - elapsed));
-            if (isStaleGeneration(gen)) return;
+            const waitedThink = await waitMs(minThinkMs - elapsed);
+            if (!waitedThink || isStaleGeneration(gen)) return;
           }
 
           setIsAiThinking(false);
@@ -316,6 +371,8 @@ export function useReversi() {
       isStaleGeneration,
       showToastMessage,
       triggerPassOverlay,
+      waitFrameThenMs,
+      waitMs,
     ]
   );
 
@@ -482,10 +539,8 @@ export function useReversi() {
       const colorName = gameState.turn === 1 ? '黒' : '白';
       showToastMessage(`🤖 AI (${colorName}) が次の手を計算しています...`, false);
 
-      await new Promise((resolve) =>
-        requestAnimationFrame(() => setTimeout(resolve, 80))
-      );
-      if (isStaleGeneration(gen)) return;
+      const waitedFrame = await waitFrameThenMs(80);
+      if (!waitedFrame || isStaleGeneration(gen)) return;
 
       const prevSnap = cloneBoard(gameState.board);
 
@@ -496,8 +551,8 @@ export function useReversi() {
 
       const elapsed = performance.now() - startTime;
       if (elapsed < minThinkMs) {
-        await new Promise((r) => setTimeout(r, minThinkMs - elapsed));
-        if (isStaleGeneration(gen)) return;
+        const waitedThink = await waitMs(minThinkMs - elapsed);
+        if (!waitedThink || isStaleGeneration(gen)) return;
       }
 
       setIsAiThinking(false);
@@ -688,10 +743,8 @@ export function useReversi() {
       const colorName = targetState.turn === 1 ? '黒' : '白';
       showToastMessage(`🤖 AI (${colorName}) が次の手を計算しています...`, false);
 
-      await new Promise((resolve) =>
-        requestAnimationFrame(() => setTimeout(resolve, 80))
-      );
-      if (isStaleGeneration(gen)) return;
+      const waitedFrame = await waitFrameThenMs(80);
+      if (!waitedFrame || isStaleGeneration(gen)) return;
 
       let prevSnap: number[][];
       if (!isForked) {
@@ -715,8 +768,8 @@ export function useReversi() {
 
       const elapsed = performance.now() - startTime;
       if (elapsed < minThinkMs) {
-        await new Promise((r) => setTimeout(r, minThinkMs - elapsed));
-        if (isStaleGeneration(gen)) return;
+        const waitedThink = await waitMs(minThinkMs - elapsed);
+        if (!waitedThink || isStaleGeneration(gen)) return;
       }
 
       setIsAiThinking(false);
@@ -753,6 +806,8 @@ export function useReversi() {
     showToastMessage,
     applyNewStateWithAnimation,
     triggerPassOverlay,
+    waitFrameThenMs,
+    waitMs,
   ]);
 
   // 感想戦での1手戻る（Undo）処理
@@ -838,13 +893,27 @@ export function useReversi() {
       ).placed
       : null;
 
-  // 初回マウント時のバックエンド初期化
+  // 初回マウント時のバックエンド初期化とアンマウント時のクリーンアップ
   useEffect(() => {
+    let disposed = false;
     const backend = getBackend();
     (async () => {
-      await backend?.init();
+      try {
+        await backend?.init();
+      } catch (e) {
+        if (!disposed) {
+          console.warn('Backend initialization failed:', e);
+        }
+      }
     })();
-  }, []);
+
+    return () => {
+      disposed = true;
+      nextGeneration();
+      clearMessageTimer();
+      backend?.terminate?.();
+    };
+  }, [clearMessageTimer, nextGeneration]);
 
   return {
     // 状態

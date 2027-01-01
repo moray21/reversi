@@ -14,6 +14,7 @@ const mockBackend: {
   getHistory: ReturnType<typeof vi.fn<IReversiBackend['getHistory']>>;
   forkAt: ReturnType<typeof vi.fn<IReversiBackend['forkAt']>>;
   resetToMain: ReturnType<typeof vi.fn<IReversiBackend['resetToMain']>>;
+  terminate: ReturnType<typeof vi.fn<NonNullable<IReversiBackend['terminate']>>>;
 } = {
   init: vi.fn<IReversiBackend['init']>(),
   newGame: vi.fn<IReversiBackend['newGame']>(),
@@ -23,6 +24,7 @@ const mockBackend: {
   getHistory: vi.fn<IReversiBackend['getHistory']>(),
   forkAt: vi.fn<IReversiBackend['forkAt']>(),
   resetToMain: vi.fn<IReversiBackend['resetToMain']>(),
+  terminate: vi.fn<NonNullable<IReversiBackend['terminate']>>(),
 };
 
 vi.mock('../services/backend', () => ({
@@ -45,6 +47,9 @@ describe('useReversi', () => {
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) =>
       window.setTimeout(() => cb(performance.now()), 0)
     );
+    vi.stubGlobal('cancelAnimationFrame', (id: number) =>
+      window.clearTimeout(id)
+    );
     mockBackend.init.mockResolvedValue(undefined);
     mockBackend.newGame.mockImplementation(async (size) => createMockState(size));
     mockBackend.putDisc.mockResolvedValue(makeWhiteTurnState());
@@ -53,9 +58,11 @@ describe('useReversi', () => {
     mockBackend.getHistory.mockResolvedValue([createMockState(8), makeWhiteTurnState()]);
     mockBackend.forkAt.mockResolvedValue(createMockState(8));
     mockBackend.resetToMain.mockResolvedValue(1);
+    mockBackend.terminate.mockImplementation(() => {});
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.useRealTimers();
     vi.resetAllMocks();
@@ -495,6 +502,54 @@ describe('useReversi', () => {
         await undoPromise;
       });
       expect(result.current.gameState).toEqual(freshState);
+    });
+  });
+
+  describe('アンマウント・タイマークリーンアップと初期化失敗処理', () => {
+    it('アンマウント時に backend.terminate と進行中タイマーがクリアされる', async () => {
+      const { result, unmount } = renderHook(() => useReversi());
+      await act(async () => {
+        await result.current.startNewGame(8, 'pve', -1, 'high');
+      });
+      // AI 待機用の rAF/setTimeout が残っていることを確認
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+      unmount();
+
+      expect(mockBackend.terminate).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(mockBackend.putByAi).not.toHaveBeenCalled();
+    });
+
+    it('cancelPendingActions 呼び出し時にアニメーション・AI 待機タイマーが即時破棄される', async () => {
+      const { result } = renderHook(() => useReversi());
+      await act(async () => {
+        await result.current.startNewGame(8, 'pve', -1, 'high');
+      });
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+      act(() => {
+        result.current.cancelPendingActions();
+      });
+
+      expect(vi.getTimerCount()).toBe(0);
+      expect(mockBackend.putByAi).not.toHaveBeenCalled();
+    });
+
+    it('マウント時の backend.init 失敗を捕捉して未処理 Rejection を出さない', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      mockBackend.init.mockRejectedValueOnce(new Error('network error'));
+
+      renderHook(() => useReversi());
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(warnSpy).toHaveBeenCalledWith(
+        'Backend initialization failed:',
+        expect.any(Error)
+      );
     });
   });
 });
