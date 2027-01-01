@@ -3,7 +3,9 @@
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 import torch
+from pydantic import ValidationError
 from reversi_trainer.pvnet.dataset import ReversiDataset
 from reversi_trainer.pvnet.nn import ReversiNet
 from reversi_trainer.pvnet.trainer import EarlyStopper, NetworkTrainer
@@ -60,6 +62,52 @@ class TestEarlyStopper:
 
 class TestNetworkTrainer:
     """NetworkTrainer のテスト"""
+
+    @pytest.mark.parametrize("n_epoch", [0, -1])
+    def test_init_rejects_non_positive_n_epoch(self, n_epoch: int) -> None:
+        """__init__ が 0 以下の n_epoch で ValueError を送出することを確認する
+
+        Parameters
+        ----------
+        n_epoch : int
+            エポック数
+        """
+        model = ReversiNet(board_size=4)
+        optimizer = optim.AdamW(model.parameters(), lr=1e-3)
+
+        with pytest.raises(ValueError, match="n_epoch"):
+            NetworkTrainer(model, optimizer, n_epoch=n_epoch)
+
+    @pytest.mark.parametrize("n_epoch", [0, -1])
+    def test_config_rejects_non_positive_n_epoch(self, n_epoch: int) -> None:
+        """Config が 0 以下の n_epoch で ValidationError を送出することを確認する
+
+        Parameters
+        ----------
+        n_epoch : int
+            エポック数
+        """
+        with pytest.raises(ValidationError):
+            NetworkTrainer.Config(
+                n_epoch=n_epoch,
+                batch_size=16,
+                lr=1e-3,
+                weight_decay=1e-3,
+                patience=5,
+                min_delta=0.0,
+            )
+
+    def test_config_accepts_positive_n_epoch(self) -> None:
+        """Config が正の n_epoch を受け入れることを確認する"""
+        config = NetworkTrainer.Config(
+            n_epoch=1,
+            batch_size=16,
+            lr=1e-3,
+            weight_decay=1e-3,
+            patience=5,
+            min_delta=0.0,
+        )
+        assert config.n_epoch == 1
 
     def test_plot_history_with_empty_history_skips_saving(self, tmp_path: Path) -> None:
         """履歴が空のときに例外を出さず画像・親ディレクトリを作成しないことを確認する

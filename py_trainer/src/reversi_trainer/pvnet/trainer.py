@@ -9,7 +9,7 @@ import matplotlib
 matplotlib.use("Agg")
 import torch
 from matplotlib import pyplot as plt
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from torch import nn, optim
 from torch.utils.data import DataLoader
 
@@ -99,7 +99,7 @@ class NetworkTrainer:
             プリント出力を行うステップ数, by default 10
         """
 
-        n_epoch: int
+        n_epoch: int = Field(gt=0)
         batch_size: int
         lr: float
         weight_decay: float
@@ -160,14 +160,22 @@ class NetworkTrainer:
         optimizer : optim.Optimizer
             オプティマイザ
         n_epoch : int
-            エポック数
+            エポック数（1 以上）
         patience : int, optional
             中止するまでのエポック数, by default 10
         min_delta : float, optional
             最低改善値, by default 0.0
         print_step : int, optional
             プリント出力を行うステップ数, by default 10
+
+        Raises
+        ------
+        ValueError
+            n_epoch が 0 以下の場合
         """
+        if n_epoch <= 0:
+            raise ValueError(f"n_epoch must be positive, got {n_epoch}")
+
         self._model = model
         self._optimizer = optimizer
         self._history: list[tuple[float, float, float]] = []
