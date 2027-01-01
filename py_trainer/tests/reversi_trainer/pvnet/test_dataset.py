@@ -67,18 +67,29 @@ def _make_sample_dataset(n: int, size: int = 4, offset: float = 0.0) -> ReversiD
 class TestReversiDataset:
     """ReversiDataset のテスト"""
 
-    def test_len_getitem_and_get_all_data(self) -> None:
-        """長さ・要素取得・全データ取得が正しく動作することを確認する"""
+    def test_len(self) -> None:
+        """データセットの長さが正しく返ることを確認する"""
         dataset = _make_sample_dataset(n=5, size=4, offset=1.0)
 
         assert len(dataset) == 5
+
+    def test_getitem(self) -> None:
+        """指定インデックスの要素が正しく取得できることを確認する"""
+        dataset = _make_sample_dataset(n=5, size=4, offset=1.0)
+
         board, policy, value = dataset[2]
+
         assert board.shape == (3, 4, 4)
         assert policy.shape == (4, 4)
         assert value.shape == (1,)
         assert float(value.item()) == 3.0
 
+    def test_get_all_data(self) -> None:
+        """全データが正しい shape で取得できることを確認する"""
+        dataset = _make_sample_dataset(n=5, size=4, offset=1.0)
+
         boards, policies, values = dataset.get_all_data()
+
         assert boards.shape == (5, 3, 4, 4)
         assert policies.shape == (5, 4, 4)
         assert values.shape == (5, 1)
