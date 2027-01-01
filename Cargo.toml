@@ -7,7 +7,7 @@ members = [
 ]
 resolver = "2"
 
-[workspace.package]
+[workspace.metadata.release]
 version = "0.3.1"
 
 [profile.dev.package."*"]

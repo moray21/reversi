@@ -23,7 +23,7 @@ jobs:
 
           with open("Cargo.toml", "rb") as f:
               data = tomllib.load(f)
-          version = data["workspace"]["package"]["version"]
+          version = data["workspace"]["metadata"]["release"]["version"]
 
           print(version)
           ')
