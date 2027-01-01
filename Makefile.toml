@@ -40,8 +40,8 @@ category = "Custom"
 description = "Rustコードのリンティングと型チェックを行う"
 script = [
     "cargo fmt --check",
-    "cargo check",
-    "cargo clippy",
+    "cargo check --workspace --all-targets",
+    "cargo clippy --workspace --all-targets -- -D warnings",
 ]
 
 [tasks._py-check]
