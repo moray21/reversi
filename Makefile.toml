@@ -68,7 +68,7 @@ category = "Custom"
 description = "テストコードを実行する"
 clear = true
 workspace = false
-dependencies = ["_rs-test", "_py-test"]
+dependencies = ["_rs-test", "_py-test", "_ts-test"]
 
 [tasks._rs-test]
 category = "Custom"
@@ -81,6 +81,15 @@ category = "Custom"
 description = "Pythonコードのテストコードを実行する"
 workspace = false
 script = "uv run pytest"
+
+[tasks._ts-test]
+category = "Custom"
+description = "TypeScriptコードのテストコードを実行する"
+workspace = false
+script = [
+    "cd ./ui",
+    "npm test",
+]
 
 # ---------- coverage ----------
 [tasks.coverage]

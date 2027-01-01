@@ -176,7 +176,7 @@ jobs:
             ```
 
   ui-check:
-    name: UI Lint, Type Check & Build
+    name: UI Lint, Type Check, Test & Build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -203,6 +203,9 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      - name: Test
+        run: npm test
 
       - name: Type check and build
         run: npm run build
