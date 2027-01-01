@@ -10,6 +10,28 @@ export class WasmBackend implements IReversiBackend {
     { resolve: (val: any) => void; reject: (err: any) => void }
   >();
   private initialized = false;
+  private initPromise: Promise<void> | null = null;
+
+  private rejectPendingRequests(error: unknown): void {
+    this.pendingRequests.forEach((request) => request.reject(error));
+    this.pendingRequests.clear();
+  }
+
+  private cleanupWorker(reason: unknown): void {
+    if (this.worker) {
+      this.worker.terminate();
+      this.worker = null;
+    }
+    this.initialized = false;
+    this.initPromise = null;
+    this.rejectPendingRequests(reason);
+  }
+
+  private async ensureInitialized(): Promise<void> {
+    if (!this.initialized) {
+      await this.init();
+    }
+  }
 
   private sendToWorker<T>(type: string, payload: Record<string, unknown> = {}): Promise<T> {
     return new Promise((resolve, reject) => {
@@ -26,32 +48,65 @@ export class WasmBackend implements IReversiBackend {
   /** バックエンドの初期化 */
   async init(): Promise<void> {
     if (this.initialized) return;
+    if (this.initPromise) return this.initPromise;
 
-    try {
-      this.worker = new Worker(
-        new URL('./wasm-worker.js', import.meta.url), { type: 'module' }
-      );
-      this.worker.onmessage = (event: MessageEvent) => {
-        const { id, result, error } = event.data;
-        const request = this.pendingRequests.get(id);
-        if (!request) return;
-        this.pendingRequests.delete(id);
-        if (error) {
-          request.reject(error);
-        } else {
-          request.resolve(result);
+    let promise: Promise<void> | null = null;
+    promise = (async () => {
+      let worker: Worker | null = null;
+      try {
+        worker = new Worker(
+          new URL('./wasm-worker.js', import.meta.url),
+          { type: 'module' }
+        );
+        const currentWorker = worker;
+        this.worker = currentWorker;
+
+        currentWorker.onmessage = (event: MessageEvent) => {
+          if (this.worker !== currentWorker) return;
+          const { id, result, error } = event.data;
+          const request = this.pendingRequests.get(id);
+          if (!request) return;
+          this.pendingRequests.delete(id);
+          if (error) {
+            request.reject(error);
+          } else {
+            request.resolve(result);
+          }
+        };
+        currentWorker.onerror = (err) => {
+          if (this.worker !== currentWorker) return;
+          console.error('WASM Worker Error:', err);
+          const error =
+            err instanceof ErrorEvent && err.error
+              ? err.error
+              : new Error(err.message || 'WASM Worker error');
+          if (!this.initialized) {
+            this.cleanupWorker(error);
+          } else {
+            this.rejectPendingRequests(error);
+          }
+        };
+
+        const baseUrl = import.meta.env.BASE_URL || '/';
+        await this.sendToWorker('init', { baseUrl });
+        if (this.worker === currentWorker) {
+          this.initialized = true;
         }
-      };
-      this.worker.onerror = (err) => {
-        console.error('WASM Worker Error:', err);
-      };
+      } catch (e) {
+        console.warn('WASM Worker initialization failed:', e);
+        if (worker !== null && this.worker === worker) {
+          this.cleanupWorker(e);
+        }
+        throw e;
+      } finally {
+        if (this.initPromise === promise) {
+          this.initPromise = null;
+        }
+      }
+    })();
 
-      const baseUrl = import.meta.env.BASE_URL || '/';
-      await this.sendToWorker('init', { baseUrl });
-    } catch (e) {
-      console.warn('WASM Worker initialization fallback:', e);
-    }
-    this.initialized = true;
+    this.initPromise = promise;
+    return promise;
   }
 
   /**
@@ -61,6 +116,7 @@ export class WasmBackend implements IReversiBackend {
    * @returns 新しいゲームの状態
    */
   async newGame(size: BoardSize): Promise<GameStateDto> {
+    await this.ensureInitialized();
     if (this.worker) {
       return await this.sendToWorker<GameStateDto>('newGame', { size });
     }
@@ -145,10 +201,6 @@ export class WasmBackend implements IReversiBackend {
 
   /** リソース解放 */
   terminate(): void {
-    if (this.worker) {
-      this.worker.terminate();
-      this.worker = null;
-      this.initialized = false;
-    }
+    this.cleanupWorker(new Error('WASM Worker terminated'));
   }
 }
