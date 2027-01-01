@@ -9,7 +9,7 @@ import matplotlib
 matplotlib.use("Agg")
 import torch
 from matplotlib import pyplot as plt
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from torch import nn, optim
 from torch.utils.data import DataLoader
 
@@ -99,13 +99,13 @@ class NetworkTrainer:
             プリント出力を行うステップ数, by default 10
         """
 
-        n_epoch: int
-        batch_size: int
-        lr: float
-        weight_decay: float
-        patience: int
-        min_delta: float
-        print_step: int = 10
+        n_epoch: int = Field(gt=0)
+        batch_size: int = Field(gt=0)
+        lr: float = Field(gt=0.0)
+        weight_decay: float = Field(ge=0.0)
+        patience: int = Field(gt=0)
+        min_delta: float = Field(ge=0.0)
+        print_step: int = Field(default=10, gt=0)
 
         model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -160,14 +160,28 @@ class NetworkTrainer:
         optimizer : optim.Optimizer
             オプティマイザ
         n_epoch : int
-            エポック数
+            エポック数（1 以上）
         patience : int, optional
-            中止するまでのエポック数, by default 10
+            中止するまでのエポック数（1 以上）, by default 10
         min_delta : float, optional
-            最低改善値, by default 0.0
+            最低改善値（0 以上）, by default 0.0
         print_step : int, optional
-            プリント出力を行うステップ数, by default 10
+            プリント出力を行うステップ数（1 以上）, by default 10
+
+        Raises
+        ------
+        ValueError
+            n_epoch, patience, print_step が 0 以下、または min_delta が負の場合
         """
+        if n_epoch <= 0:
+            raise ValueError(f"n_epoch must be positive, got {n_epoch}")
+        if patience <= 0:
+            raise ValueError(f"patience must be positive, got {patience}")
+        if min_delta < 0.0:
+            raise ValueError(f"min_delta must be non-negative, got {min_delta}")
+        if print_step <= 0:
+            raise ValueError(f"print_step must be positive, got {print_step}")
+
         self._model = model
         self._optimizer = optimizer
         self._history: list[tuple[float, float, float]] = []

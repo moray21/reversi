@@ -1,9 +1,12 @@
 """reversi_trainer.pvnet.trainer モジュールのテスト"""
 
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
+import pytest
 import torch
+from pydantic import ValidationError
 from reversi_trainer.pvnet.dataset import ReversiDataset
 from reversi_trainer.pvnet.nn import ReversiNet
 from reversi_trainer.pvnet.trainer import EarlyStopper, NetworkTrainer
@@ -58,8 +61,126 @@ class TestEarlyStopper:
         assert stopper.is_stop(0.92, model)
 
 
+class TestNetworkTrainerConfig:
+    """NetworkTrainer.Config のテスト"""
+
+    @staticmethod
+    def _base_config() -> dict[str, Any]:
+        return {
+            "n_epoch": 1,
+            "batch_size": 16,
+            "lr": 1e-3,
+            "weight_decay": 1e-3,
+            "patience": 5,
+            "min_delta": 0.0,
+            "print_step": 1,
+        }
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("n_epoch", 0),
+            ("n_epoch", -1),
+            ("batch_size", 0),
+            ("batch_size", -1),
+            ("lr", 0.0),
+            ("lr", -1e-3),
+            ("patience", 0),
+            ("patience", -1),
+            ("print_step", 0),
+            ("print_step", -1),
+        ],
+    )
+    def test_rejects_non_positive_fields(self, field: str, value: float) -> None:
+        """0 より大きい制約のフィールドで 0 以下が ValidationError となることを確認する
+
+        Parameters
+        ----------
+        field : str
+            検証対象フィールド名
+        value : float
+            無効値
+        """
+        kwargs = self._base_config()
+        kwargs[field] = value
+
+        with pytest.raises(ValidationError):
+            NetworkTrainer.Config(**kwargs)
+
+    @pytest.mark.parametrize(
+        ("field", "value"), [("weight_decay", -1e-3), ("min_delta", -0.1)]
+    )
+    def test_rejects_negative_non_negative_fields(
+        self, field: str, value: float
+    ) -> None:
+        """0 以上制約のフィールドで負数が ValidationError となることを確認する
+
+        Parameters
+        ----------
+        field : str
+            検証対象フィールド名
+        value : float
+            無効値
+        """
+        kwargs = self._base_config()
+        kwargs[field] = value
+
+        with pytest.raises(ValidationError):
+            NetworkTrainer.Config(**kwargs)
+
+    def test_accepts_boundary_valid_values(self) -> None:
+        """各フィールドの境界値（正制約は最小正値、非負制約は 0）を受け入れることを確認する"""
+        config = NetworkTrainer.Config(
+            n_epoch=1,
+            batch_size=1,
+            lr=1e-6,
+            weight_decay=0.0,
+            patience=1,
+            min_delta=0.0,
+            print_step=1,
+        )
+
+        assert config.n_epoch == 1
+        assert config.batch_size == 1
+        assert config.lr == 1e-6
+        assert config.weight_decay == 0.0
+        assert config.patience == 1
+        assert config.min_delta == 0.0
+        assert config.print_step == 1
+
+
 class TestNetworkTrainer:
     """NetworkTrainer のテスト"""
+
+    @pytest.mark.parametrize(
+        ("kwargs", "match"),
+        [
+            ({"n_epoch": 0}, "n_epoch"),
+            ({"n_epoch": -1}, "n_epoch"),
+            ({"n_epoch": 1, "patience": 0}, "patience"),
+            ({"n_epoch": 1, "patience": -1}, "patience"),
+            ({"n_epoch": 1, "min_delta": -0.1}, "min_delta"),
+            ({"n_epoch": 1, "print_step": 0}, "print_step"),
+            ({"n_epoch": 1, "print_step": -1}, "print_step"),
+        ],
+    )
+    def test_init_rejects_invalid_arguments(
+        self, kwargs: dict[str, Any], match: str
+    ) -> None:
+        """__init__ が制約違反の引数で ValueError を送出することを確認する
+
+        Parameters
+        ----------
+        kwargs : dict[str, Any]
+            コンストラクタ引数
+        match : str
+            エラーメッセージに含む文字列
+        """
+        model = ReversiNet(board_size=4)
+        optimizer = optim.AdamW(model.parameters(), lr=1e-3)
+
+        with pytest.raises(ValueError, match=match):
+            NetworkTrainer(model, optimizer, **kwargs)
 
     def test_plot_history_with_empty_history_skips_saving(self, tmp_path: Path) -> None:
         """履歴が空のときに例外を出さず画像・親ディレクトリを作成しないことを確認する
