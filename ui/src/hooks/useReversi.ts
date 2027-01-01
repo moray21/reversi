@@ -65,6 +65,7 @@ export function useReversi() {
     currentSize,
     gameMode,
     playerColor,
+    aiLevel,
     gameState,
     isAiThinking,
   });
@@ -74,10 +75,11 @@ export function useReversi() {
       currentSize,
       gameMode,
       playerColor,
+      aiLevel,
       gameState,
       isAiThinking,
     };
-  }, [currentSize, gameMode, playerColor, gameState, isAiThinking]);
+  }, [currentSize, gameMode, playerColor, aiLevel, gameState, isAiThinking]);
 
   // トーストメッセージ表示
   const showToastMessage = useCallback((text: string, autoClear = true) => {
@@ -218,7 +220,7 @@ export function useReversi() {
 
         const minThinkMs = 500;
         const startTime = performance.now();
-        const res = await backend.putByAi(aiLevel);
+        const res = await backend.putByAi(stateRef.current.aiLevel);
         const elapsed = performance.now() - startTime;
         if (elapsed < minThinkMs) {
           await new Promise((r) => setTimeout(r, minThinkMs - elapsed));
@@ -244,7 +246,7 @@ export function useReversi() {
       stateRef.current.isAiThinking = false;
       showToastMessage(String(e), true);
     }
-  }, [aiLevel, applyNewStateWithAnimation, showToastMessage, triggerPassOverlay]);
+  }, [applyNewStateWithAnimation, showToastMessage, triggerPassOverlay]);
 
   // 新規ゲームの開始
   const startNewGame = useCallback(
@@ -260,11 +262,17 @@ export function useReversi() {
       const activeMode = overrideMode ?? stateRef.current.gameMode;
       const activePlayerColor =
         overridePlayerColor ?? stateRef.current.playerColor;
+      const activeAiLevel = overrideAiLevel ?? stateRef.current.aiLevel;
 
       setCurrentSize(size);
       if (overrideMode) setGameMode(overrideMode);
       if (overridePlayerColor) setPlayerColor(overridePlayerColor);
       if (overrideAiLevel) setAiLevel(overrideAiLevel);
+
+      stateRef.current.currentSize = size;
+      stateRef.current.gameMode = activeMode;
+      stateRef.current.playerColor = activePlayerColor;
+      stateRef.current.aiLevel = activeAiLevel;
 
       setIsAiThinking(false);
       stateRef.current.isAiThinking = false;
