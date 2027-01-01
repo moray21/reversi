@@ -39,8 +39,8 @@ class TestReversiNet:
         assert torch.all((value >= -1.0) & (value <= 1.0))
 
     @pytest.mark.parametrize("size", [4, 6, 8])
-    def test_evaluate_and_get_tensor(self, size: int) -> None:
-        """Evaluate と get_tensor が期待通りの型・shape・値域を返すことを確認する
+    def test_get_tensor(self, size: int) -> None:
+        """盤面サイズ別に get_tensor が期待通りの shape と dtype を返すことを確認する
 
         Parameters
         ----------
@@ -52,7 +52,22 @@ class TestReversiNet:
         game = GameState(size)
 
         tensor = model.get_tensor(game)
+
         assert tensor.shape == (1, 3, size, size)
+        assert tensor.dtype == torch.float32
+
+    @pytest.mark.parametrize("size", [4, 6, 8])
+    def test_evaluate(self, size: int) -> None:
+        """盤面サイズ別に evaluate が期待通りの型・shape・値域を返すことを確認する
+
+        Parameters
+        ----------
+        size : int
+            盤面サイズ
+        """
+        torch.manual_seed(1)
+        model = ReversiNet(board_size=size)
+        game = GameState(size)
 
         policy, value = model.evaluate(game.get_board_data(), game.get_turn())
 
