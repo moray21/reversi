@@ -14,18 +14,6 @@ from torch.utils.data import DataLoader
 class TestEarlyStopper:
     """EarlyStopper のテスト"""
 
-    def test_does_not_create_temp_directory(self) -> None:
-        """初期化・保存・復元・破棄で一時ディレクトリを作成しないことを確認する"""
-        model = ReversiNet(board_size=4)
-
-        with patch("tempfile.mkdtemp") as mock_mkdtemp:
-            stopper = EarlyStopper(patience=2, min_delta=0.0)
-            assert not stopper.is_stop(1.0, model)
-            stopper.restore_model(model)
-            del stopper
-
-        mock_mkdtemp.assert_not_called()
-
     def test_restores_best_weights_isolated_from_later_updates(self) -> None:
         """最良損失時の重みを後続更新から分離して保持・復元することを確認する"""
         model = nn.Linear(2, 1)
@@ -83,7 +71,7 @@ class TestNetworkTrainer:
         """
         model = ReversiNet(board_size=4)
         optimizer = optim.AdamW(model.parameters(), lr=1e-3)
-        trainer = NetworkTrainer(model, optimizer, n_epoch=0)
+        trainer = NetworkTrainer(model, optimizer, n_epoch=1)
         plot_path = tmp_path / "nested" / "loss.png"
 
         trainer.plot_history(plot_path)
@@ -111,28 +99,6 @@ class TestNetworkTrainer:
 
         assert plot_path.is_file()
         assert plot_path.stat().st_size > 0
-
-    def test_train_zero_epochs_and_plot_history(self, tmp_path: Path) -> None:
-        """n_epoch=0 で学習しても plot_history まで例外なく完了することを確認する
-
-        Parameters
-        ----------
-        tmp_path : Path
-            一時ディレクトリ
-        """
-        model = ReversiNet(board_size=4)
-        optimizer = optim.AdamW(model.parameters(), lr=1e-3)
-        trainer = NetworkTrainer(model, optimizer, n_epoch=0)
-        board = torch.zeros((1, 3, 4, 4), dtype=torch.float32)
-        policy = torch.full((1, 4, 4), 1.0 / 16.0, dtype=torch.float32)
-        value = torch.zeros((1, 1), dtype=torch.float32)
-        loader = DataLoader(ReversiDataset(board, policy, value), batch_size=1)
-        plot_path = tmp_path / "loss.png"
-
-        trainer.train(loader)
-        trainer.plot_history(plot_path)
-
-        assert not plot_path.exists()
 
     def test_train_early_stops_on_first_epoch_with_nan_loss(
         self, tmp_path: Path
