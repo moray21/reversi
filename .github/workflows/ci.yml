@@ -61,7 +61,7 @@ jobs:
 
       # Clippy
       - name: Cargo Clippy
-        run: cargo clippy --workspace --all-targets
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
       # Test
       - name: Cargo Test
@@ -138,7 +138,7 @@ jobs:
       - name: Type check with ty
         run: uv run ty check
 
-      # テスト未存在（exit code 5）の場合は許容してサマリーに出力する
+      # テストを実行しカバレッジを計測する（テスト 0 件 = exit code 5 も失敗扱い）
       - name: Run tests with coverage
         run: |
           set +e
@@ -146,9 +146,7 @@ jobs:
           status=$?
           set -e
           cat python-coverage-summary.txt
-          if [ "$status" -eq 5 ]; then
-            echo "テストはまだありません（0件）。今後テスト追加時にカバレッジが計測されます。" > python-coverage-summary.txt
-          elif [ "$status" -ne 0 ]; then
+          if [ "$status" -ne 0 ]; then
             exit "$status"
           fi
           {
