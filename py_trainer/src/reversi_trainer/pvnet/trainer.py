@@ -1,7 +1,8 @@
 """学習調整器を管理するモジュール"""
 
-import tempfile
+import copy
 from pathlib import Path
+from typing import Any
 
 import matplotlib
 
@@ -32,19 +33,9 @@ class EarlyStopper:
         """
         self._patience = patience
         self._min_delta = min_delta
-        self._path = Path(tempfile.mkdtemp()) / "best_model.pt"
+        self._best_state_dict: dict[str, Any] | None = None
         self._counter = 0
         self._best_loss = float("inf")
-
-    def __del__(self) -> None:
-        """
-        削除
-
-        Notes
-        -----
-        テンポラリファイルを削除する
-        """
-        self._path.unlink(missing_ok=True)
 
     def is_stop(self, loss: float, model: torch.nn.Module) -> bool:
         """
@@ -64,7 +55,7 @@ class EarlyStopper:
         if loss < self._best_loss - self._min_delta:
             self._best_loss = loss
             self._counter = 0
-            torch.save(model.state_dict(), self._path)
+            self._best_state_dict = copy.deepcopy(model.state_dict())
             return False
 
         self._counter += 1
@@ -79,8 +70,8 @@ class EarlyStopper:
         model : torch.nn.Module
             モデル
         """
-        if self._path.is_file():
-            model.load_state_dict(torch.load(self._path))
+        if self._best_state_dict is not None:
+            model.load_state_dict(self._best_state_dict)
 
 
 class NetworkTrainer:
@@ -306,6 +297,9 @@ class NetworkTrainer:
         path : Path
             保存するファイルのパス
         """
+        if not self._history:
+            return
+
         loss, value_loss, policy_loss = zip(*self._history)
 
         plt.figure(figsize=(10, 5))
