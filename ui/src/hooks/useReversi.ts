@@ -81,6 +81,27 @@ export function useReversi() {
     };
   }, [currentSize, gameMode, playerColor, aiLevel, gameState, isAiThinking]);
 
+  // 進行中の非同期処理を無効化するための世代トークン
+  const generationRef = useRef<number>(0);
+
+  const nextGeneration = useCallback(() => {
+    generationRef.current += 1;
+    return generationRef.current;
+  }, []);
+
+  const isStaleGeneration = useCallback((gen: number) => {
+    return generationRef.current !== gen;
+  }, []);
+
+  const resetTransientState = useCallback(() => {
+    setIsAiThinking(false);
+    stateRef.current.isAiThinking = false;
+    setIsAnimatingMove(false);
+    setFlippingDiscs(new Map());
+    setPassInfo({ visible: false, text: '' });
+    setShowGameOver(false);
+  }, []);
+
   // トーストメッセージ表示
   const showToastMessage = useCallback((text: string, autoClear = true) => {
     if (messageTimerRef.current) {
@@ -96,9 +117,24 @@ export function useReversi() {
     }
   }, []);
 
+  // 進行中の非同期処理・一時演出を無効化して初期化する
+  const cancelPendingActions = useCallback(() => {
+    nextGeneration();
+    resetTransientState();
+    setIsLoading(false);
+    showToastMessage('', true);
+  }, [nextGeneration, resetTransientState, showToastMessage]);
+
   // パスオーバーレイ演出
   const triggerPassOverlay = useCallback(
-    async (passedColor: DiscColor, mode: GameMode, pColor: DiscColor) => {
+    async (
+      passedColor: DiscColor,
+      mode: GameMode,
+      pColor: DiscColor,
+      gen: number = generationRef.current
+    ): Promise<boolean> => {
+      if (isStaleGeneration(gen)) return false;
+
       const colorStr = passedColor === 1 ? '黒' : '白';
       let roleStr = '';
       if (mode === 'pvp') {
@@ -111,11 +147,16 @@ export function useReversi() {
 
       showToastMessage(`${stoneEmoji} ${colorStr}${roleStr}がパスしました`, true);
       await new Promise((r) => setTimeout(r, 250));
+      if (isStaleGeneration(gen)) return false;
+
       setPassInfo({ visible: true, text: passText });
       await new Promise((r) => setTimeout(r, 1200));
+      if (isStaleGeneration(gen)) return false;
+
       setPassInfo({ visible: false, text: '' });
+      return true;
     },
-    [showToastMessage]
+    [isStaleGeneration, showToastMessage]
   );
 
   // 盤面更新と石の反転アニメーション適用
@@ -123,8 +164,11 @@ export function useReversi() {
     async (
       nextState: GameStateDto,
       prevBoardSnapshot: number[][] | null,
-      suppressGameOverModal = false
-    ) => {
+      suppressGameOverModal = false,
+      gen: number = generationRef.current
+    ): Promise<boolean> => {
+      if (isStaleGeneration(gen)) return false;
+
       if (flipCleanupTimerRef.current) {
         window.clearTimeout(flipCleanupTimerRef.current);
         flipCleanupTimerRef.current = null;
@@ -159,6 +203,7 @@ export function useReversi() {
         stateRef.current.gameState = nextState;
 
         await new Promise((r) => setTimeout(r, 300));
+        if (isStaleGeneration(gen)) return false;
 
         // 第2段階: 反転アニメーションを開始
         const flipMap = new Map<string, FlippingDiscInfo>();
@@ -176,6 +221,8 @@ export function useReversi() {
         setGameState(nextState);
 
         await new Promise((r) => setTimeout(r, 550));
+        if (isStaleGeneration(gen)) return false;
+
         setFlippingDiscs(new Map());
         setIsAnimatingMove(false);
       } else {
@@ -187,66 +234,90 @@ export function useReversi() {
       if (nextState.is_game_over && !suppressGameOverModal) {
         setShowGameOver(true);
       }
+      return true;
     },
-    []
+    [isStaleGeneration]
   );
 
   // AIの自動着手ループ（連続パス時も継続）
-  const runAiTurnLoop = useCallback(async () => {
-    if (stateRef.current.isAiThinking) return;
-    const backend = getBackend();
-    if (!backend) return;
+  const runAiTurnLoop = useCallback(
+    async (gen: number = generationRef.current) => {
+      if (isStaleGeneration(gen) || stateRef.current.isAiThinking) return;
+      const backend = getBackend();
+      if (!backend) return;
 
-    try {
-      while (
-        stateRef.current.gameMode === 'pve' &&
-        !stateRef.current.gameState.is_game_over &&
-        stateRef.current.gameState.turn !== stateRef.current.playerColor
-      ) {
-        setIsAiThinking(true);
-        stateRef.current.isAiThinking = true;
+      try {
+        while (
+          !isStaleGeneration(gen) &&
+          stateRef.current.gameMode === 'pve' &&
+          !stateRef.current.gameState.is_game_over &&
+          stateRef.current.gameState.turn !== stateRef.current.playerColor
+        ) {
+          setIsAiThinking(true);
+          stateRef.current.isAiThinking = true;
 
-        const aiColorName = stateRef.current.gameState.turn === 1 ? '黒' : '白';
-        showToastMessage(
-          `🤖 AI (${aiColorName}) が次の手を計算しています...`,
-          false
-        );
+          const aiColorName =
+            stateRef.current.gameState.turn === 1 ? '黒' : '白';
+          showToastMessage(
+            `🤖 AI (${aiColorName}) が次の手を計算しています...`,
+            false
+          );
 
-        await new Promise((resolve) =>
-          requestAnimationFrame(() => setTimeout(resolve, 120))
-        );
+          await new Promise((resolve) =>
+            requestAnimationFrame(() => setTimeout(resolve, 120))
+          );
+          if (isStaleGeneration(gen)) return;
 
-        const prevSnap = cloneBoard(stateRef.current.gameState.board);
+          const prevSnap = cloneBoard(stateRef.current.gameState.board);
 
-        const minThinkMs = 500;
-        const startTime = performance.now();
-        const res = await backend.putByAi(stateRef.current.aiLevel);
-        const elapsed = performance.now() - startTime;
-        if (elapsed < minThinkMs) {
-          await new Promise((r) => setTimeout(r, minThinkMs - elapsed));
+          const minThinkMs = 500;
+          const startTime = performance.now();
+          const res = await backend.putByAi(stateRef.current.aiLevel);
+          if (isStaleGeneration(gen)) return;
+
+          const elapsed = performance.now() - startTime;
+          if (elapsed < minThinkMs) {
+            await new Promise((r) => setTimeout(r, minThinkMs - elapsed));
+            if (isStaleGeneration(gen)) return;
+          }
+
+          setIsAiThinking(false);
+          stateRef.current.isAiThinking = false;
+          showToastMessage('', true);
+
+          const applied = await applyNewStateWithAnimation(
+            res,
+            prevSnap,
+            false,
+            gen
+          );
+          if (!applied || isStaleGeneration(gen)) return;
+
+          if (res.consecutive_passes === 1 && !res.is_game_over) {
+            const passedColor = (-res.turn) as DiscColor;
+            const completed = await triggerPassOverlay(
+              passedColor,
+              stateRef.current.gameMode,
+              stateRef.current.playerColor,
+              gen
+            );
+            if (!completed || isStaleGeneration(gen)) return;
+          }
         }
-
+      } catch (e) {
+        if (isStaleGeneration(gen)) return;
         setIsAiThinking(false);
         stateRef.current.isAiThinking = false;
-        showToastMessage('', true);
-
-        await applyNewStateWithAnimation(res, prevSnap);
-
-        if (res.consecutive_passes === 1 && !res.is_game_over) {
-          const passedColor = (-res.turn) as DiscColor;
-          await triggerPassOverlay(
-            passedColor,
-            stateRef.current.gameMode,
-            stateRef.current.playerColor
-          );
-        }
+        showToastMessage(String(e), true);
       }
-    } catch (e) {
-      setIsAiThinking(false);
-      stateRef.current.isAiThinking = false;
-      showToastMessage(String(e), true);
-    }
-  }, [applyNewStateWithAnimation, showToastMessage, triggerPassOverlay]);
+    },
+    [
+      applyNewStateWithAnimation,
+      isStaleGeneration,
+      showToastMessage,
+      triggerPassOverlay,
+    ]
+  );
 
   // 新規ゲームの開始
   const startNewGame = useCallback(
@@ -259,6 +330,7 @@ export function useReversi() {
       const backend = getBackend();
       if (!backend) return;
 
+      const gen = nextGeneration();
       const activeMode = overrideMode ?? stateRef.current.gameMode;
       const activePlayerColor =
         overridePlayerColor ?? stateRef.current.playerColor;
@@ -274,16 +346,15 @@ export function useReversi() {
       stateRef.current.playerColor = activePlayerColor;
       stateRef.current.aiLevel = activeAiLevel;
 
-      setIsAiThinking(false);
-      stateRef.current.isAiThinking = false;
-      setIsAnimatingMove(false);
+      resetTransientState();
       setLastMove(null);
-      setFlippingDiscs(new Map());
-      setShowGameOver(false);
+      showToastMessage('', true);
 
       try {
         setIsLoading(true);
         const res = await backend.newGame(size);
+        if (isStaleGeneration(gen)) return;
+
         setGameState(res);
         stateRef.current.gameState = res;
         showToastMessage(`${size}x${size} の新規ゲームを開始しました`, true);
@@ -294,15 +365,24 @@ export function useReversi() {
           res.turn !== activePlayerColor
         ) {
           setIsLoading(false);
-          void runAiTurnLoop();
+          void runAiTurnLoop(gen);
         }
       } catch (e) {
+        if (isStaleGeneration(gen)) return;
         showToastMessage(String(e), true);
       } finally {
-        setIsLoading(false);
+        if (!isStaleGeneration(gen)) {
+          setIsLoading(false);
+        }
       }
     },
-    [runAiTurnLoop, showToastMessage]
+    [
+      isStaleGeneration,
+      nextGeneration,
+      resetTransientState,
+      runAiTurnLoop,
+      showToastMessage,
+    ]
   );
 
   // マスクリック時の着手処理
@@ -313,20 +393,38 @@ export function useReversi() {
     const backend = getBackend();
     if (!backend) return;
 
+    const gen = nextGeneration();
+    setPassInfo({ visible: false, text: '' });
+
     try {
       const prevSnap = cloneBoard(gameState.board);
       const res = await backend.putDisc(row, col);
-      await applyNewStateWithAnimation(res, prevSnap);
+      if (isStaleGeneration(gen)) return;
+
+      const applied = await applyNewStateWithAnimation(
+        res,
+        prevSnap,
+        false,
+        gen
+      );
+      if (!applied || isStaleGeneration(gen)) return;
 
       if (res.consecutive_passes === 1 && !res.is_game_over) {
         const passedColor = (-res.turn) as DiscColor;
-        await triggerPassOverlay(passedColor, gameMode, playerColor);
+        const completed = await triggerPassOverlay(
+          passedColor,
+          gameMode,
+          playerColor,
+          gen
+        );
+        if (!completed || isStaleGeneration(gen)) return;
       }
 
       if (gameMode === 'pve' && !res.is_game_over && res.turn !== playerColor) {
-        await runAiTurnLoop();
+        await runAiTurnLoop(gen);
       }
     } catch (e) {
+      if (isStaleGeneration(gen)) return;
       showToastMessage(String(e), true);
     }
   };
@@ -337,13 +435,20 @@ export function useReversi() {
     const backend = getBackend();
     if (!backend) return;
 
+    const gen = nextGeneration();
+    setPassInfo({ visible: false, text: '' });
+
     try {
       let res = await backend.undo();
+      if (isStaleGeneration(gen)) return;
+
       if (gameMode === 'pve' && res.consecutive_passes !== 1) {
         try {
           const res2 = await backend.undo();
+          if (isStaleGeneration(gen)) return;
           if (res2) res = res2;
         } catch {
+          if (isStaleGeneration(gen)) return;
           // 1手しか履歴がない場合は1手戻しで確定
         }
         showToastMessage('2手戻しました', true);
@@ -357,6 +462,7 @@ export function useReversi() {
       setGameState(res);
       stateRef.current.gameState = res;
     } catch {
+      if (isStaleGeneration(gen)) return;
       showToastMessage('これ以上戻れません', true);
     }
   };
@@ -367,6 +473,9 @@ export function useReversi() {
     const backend = getBackend();
     if (!backend) return;
 
+    const gen = nextGeneration();
+    setPassInfo({ visible: false, text: '' });
+
     try {
       setIsAiThinking(true);
       stateRef.current.isAiThinking = true;
@@ -376,31 +485,47 @@ export function useReversi() {
       await new Promise((resolve) =>
         requestAnimationFrame(() => setTimeout(resolve, 80))
       );
+      if (isStaleGeneration(gen)) return;
 
       const prevSnap = cloneBoard(gameState.board);
 
       const minThinkMs = 500;
       const startTime = performance.now();
       const res = await backend.putByAi('high');  // 常に最強で補助
+      if (isStaleGeneration(gen)) return;
+
       const elapsed = performance.now() - startTime;
       if (elapsed < minThinkMs) {
         await new Promise((r) => setTimeout(r, minThinkMs - elapsed));
+        if (isStaleGeneration(gen)) return;
       }
 
       setIsAiThinking(false);
       stateRef.current.isAiThinking = false;
       showToastMessage('', true);
 
-      await applyNewStateWithAnimation(res, prevSnap);
+      const applied = await applyNewStateWithAnimation(
+        res,
+        prevSnap,
+        false,
+        gen
+      );
+      if (!applied || isStaleGeneration(gen)) return;
 
       if (res.consecutive_passes === 1 && !res.is_game_over) {
         const passedColor = (-res.turn) as DiscColor;
-        await triggerPassOverlay(passedColor, gameMode, playerColor);
+        const completed = await triggerPassOverlay(
+          passedColor,
+          gameMode,
+          playerColor,
+          gen
+        );
+        if (!completed || isStaleGeneration(gen)) return;
       }
 
-      runAiTurnLoop();
-
+      void runAiTurnLoop(gen);
     } catch (e) {
+      if (isStaleGeneration(gen)) return;
       setIsAiThinking(false);
       stateRef.current.isAiThinking = false;
       showToastMessage(String(e), true);
@@ -412,9 +537,16 @@ export function useReversi() {
     const backend = getBackend();
     if (!backend) return;
 
+    const gen = nextGeneration();
+    resetTransientState();
+    setLastMove(null);
+    showToastMessage('', true);
+
     try {
       setIsLoading(true);
       const history = await backend.getHistory();
+      if (isStaleGeneration(gen)) return;
+
       setHistoryList(history);
       const lastIndex = history.length > 0 ? history.length - 1 : 0;
       setReviewStep(lastIndex);
@@ -424,22 +556,38 @@ export function useReversi() {
       setFlippingDiscs(new Map());
       setShowGameOver(false);
     } catch (e) {
+      if (isStaleGeneration(gen)) return;
       showToastMessage(String(e), true);
     } finally {
-      setIsLoading(false);
+      if (!isStaleGeneration(gen)) {
+        setIsLoading(false);
+      }
     }
-  }, [showToastMessage]);
+  }, [
+    isStaleGeneration,
+    nextGeneration,
+    resetTransientState,
+    showToastMessage,
+  ]);
 
   // 感想戦での手数移動（未分岐時のみ）
   const goToReviewStep = useCallback(
     (step: number) => {
       if (isForked || isAiThinking || isAnimatingMove) return;
+      nextGeneration();
+      setPassInfo({ visible: false, text: '' });
       const clamped = Math.max(0, Math.min(step, historyList.length - 1));
       setReviewStep(clamped);
       setLastMove(null);
       setFlippingDiscs(new Map());
     },
-    [isForked, isAiThinking, isAnimatingMove, historyList.length]
+    [
+      isForked,
+      isAiThinking,
+      isAnimatingMove,
+      historyList.length,
+      nextGeneration,
+    ]
   );
 
   // 感想戦でのマスクリック処理（分岐開始または分岐中の一手）
@@ -449,20 +597,25 @@ export function useReversi() {
       const backend = getBackend();
       if (!backend) return;
 
-      try {
-        const targetState = isForked
-          ? gameState
-          : (historyList[reviewStep] ?? gameState);
-        if (targetState.is_game_over) return;
-        const isLegal = (targetState.legal_points || []).some(
-          ([r, c]) => r === row && c === col
-        );
-        if (!isLegal) return;
+      const targetState = isForked
+        ? gameState
+        : (historyList[reviewStep] ?? gameState);
+      if (targetState.is_game_over) return;
+      const isLegal = (targetState.legal_points || []).some(
+        ([r, c]) => r === row && c === col
+      );
+      if (!isLegal) return;
 
+      const gen = nextGeneration();
+      setPassInfo({ visible: false, text: '' });
+
+      try {
         let prevSnap: number[][];
         if (!isForked) {
           setIsLoading(true);
           const forkedState = await backend.forkAt(reviewStep);
+          if (isStaleGeneration(gen)) return;
+
           setGameState(forkedState);
           stateRef.current.gameState = forkedState;
           setIsForked(true);
@@ -474,19 +627,30 @@ export function useReversi() {
         }
 
         const res = await backend.putDisc(row, col);
+        if (isStaleGeneration(gen)) return;
+
         if (!isForked) {
           setIsLoading(false);
         }
-        await applyNewStateWithAnimation(res, prevSnap, true);
+        const applied = await applyNewStateWithAnimation(
+          res,
+          prevSnap,
+          true,
+          gen
+        );
+        if (!applied || isStaleGeneration(gen)) return;
 
         if (res.consecutive_passes === 1 && !res.is_game_over) {
           const passedColor = (-res.turn) as DiscColor;
-          await triggerPassOverlay(passedColor, 'pvp', 1);
+          await triggerPassOverlay(passedColor, 'pvp', 1, gen);
         }
       } catch (e) {
+        if (isStaleGeneration(gen)) return;
         showToastMessage(String(e), true);
       } finally {
-        setIsLoading(false);
+        if (!isStaleGeneration(gen)) {
+          setIsLoading(false);
+        }
       }
     },
     [
@@ -496,6 +660,8 @@ export function useReversi() {
       historyList,
       reviewStep,
       gameState,
+      isStaleGeneration,
+      nextGeneration,
       applyNewStateWithAnimation,
       triggerPassOverlay,
       showToastMessage,
@@ -508,12 +674,15 @@ export function useReversi() {
     const backend = getBackend();
     if (!backend) return;
 
-    try {
-      const targetState = isForked
-        ? gameState
-        : (historyList[reviewStep] ?? gameState);
-      if (targetState.is_game_over || !targetState.legal_points?.length) return;
+    const targetState = isForked
+      ? gameState
+      : (historyList[reviewStep] ?? gameState);
+    if (targetState.is_game_over || !targetState.legal_points?.length) return;
 
+    const gen = nextGeneration();
+    setPassInfo({ visible: false, text: '' });
+
+    try {
       setIsAiThinking(true);
       stateRef.current.isAiThinking = true;
       const colorName = targetState.turn === 1 ? '黒' : '白';
@@ -522,10 +691,13 @@ export function useReversi() {
       await new Promise((resolve) =>
         requestAnimationFrame(() => setTimeout(resolve, 80))
       );
+      if (isStaleGeneration(gen)) return;
 
       let prevSnap: number[][];
       if (!isForked) {
         const forkedState = await backend.forkAt(reviewStep);
+        if (isStaleGeneration(gen)) return;
+
         setGameState(forkedState);
         stateRef.current.gameState = forkedState;
         setIsForked(true);
@@ -539,22 +711,32 @@ export function useReversi() {
       const minThinkMs = 400;
       const startTime = performance.now();
       const res = await backend.putByAi('high');
+      if (isStaleGeneration(gen)) return;
+
       const elapsed = performance.now() - startTime;
       if (elapsed < minThinkMs) {
         await new Promise((r) => setTimeout(r, minThinkMs - elapsed));
+        if (isStaleGeneration(gen)) return;
       }
 
       setIsAiThinking(false);
       stateRef.current.isAiThinking = false;
       showToastMessage('', true);
 
-      await applyNewStateWithAnimation(res, prevSnap, true);
+      const applied = await applyNewStateWithAnimation(
+        res,
+        prevSnap,
+        true,
+        gen
+      );
+      if (!applied || isStaleGeneration(gen)) return;
 
       if (res.consecutive_passes === 1 && !res.is_game_over) {
         const passedColor = (-res.turn) as DiscColor;
-        await triggerPassOverlay(passedColor, 'pvp', 1);
+        await triggerPassOverlay(passedColor, 'pvp', 1, gen);
       }
     } catch (e) {
+      if (isStaleGeneration(gen)) return;
       setIsAiThinking(false);
       stateRef.current.isAiThinking = false;
       showToastMessage(String(e), true);
@@ -566,6 +748,8 @@ export function useReversi() {
     historyList,
     reviewStep,
     gameState,
+    isStaleGeneration,
+    nextGeneration,
     showToastMessage,
     applyNewStateWithAnimation,
     triggerPassOverlay,
@@ -577,17 +761,30 @@ export function useReversi() {
     const backend = getBackend();
     if (!backend) return;
 
+    const gen = nextGeneration();
+    setPassInfo({ visible: false, text: '' });
+
     try {
       const res = await backend.undo();
+      if (isStaleGeneration(gen)) return;
+
       setLastMove(null);
       setFlippingDiscs(new Map());
       setGameState(res);
       stateRef.current.gameState = res;
       showToastMessage('1手戻しました', true);
     } catch {
+      if (isStaleGeneration(gen)) return;
       showToastMessage('分岐起点局面です（これ以上戻れません）', true);
     }
-  }, [isForked, isAiThinking, isAnimatingMove, showToastMessage]);
+  }, [
+    isForked,
+    isAiThinking,
+    isAnimatingMove,
+    isStaleGeneration,
+    nextGeneration,
+    showToastMessage,
+  ]);
 
   // 分岐シミュレーションから本譜へ戻る（Reset to Main）
   const handleResetToReview = useCallback(async () => {
@@ -595,9 +792,14 @@ export function useReversi() {
     const backend = getBackend();
     if (!backend) return;
 
+    const gen = nextGeneration();
+    setPassInfo({ visible: false, text: '' });
+
     try {
       setIsLoading(true);
       const resetStep = await backend.resetToMain();
+      if (isStaleGeneration(gen)) return;
+
       setIsForked(false);
       setForkedStep(null);
       setReviewStep(resetStep);
@@ -605,11 +807,21 @@ export function useReversi() {
       setFlippingDiscs(new Map());
       showToastMessage(`本譜（${resetStep}手目）に戻りました`, true);
     } catch (e) {
+      if (isStaleGeneration(gen)) return;
       showToastMessage(String(e), true);
     } finally {
-      setIsLoading(false);
+      if (!isStaleGeneration(gen)) {
+        setIsLoading(false);
+      }
     }
-  }, [isForked, isAiThinking, isAnimatingMove, showToastMessage]);
+  }, [
+    isForked,
+    isAiThinking,
+    isAnimatingMove,
+    isStaleGeneration,
+    nextGeneration,
+    showToastMessage,
+  ]);
 
   // 感想戦で現在表示すべき局面
   const currentReviewGameState = isForked
@@ -662,6 +874,7 @@ export function useReversi() {
     setPlayerColor,
     setAiLevel,
     setShowGameOver,
+    cancelPendingActions,
     startNewGame,
     handleCellClick,
     handleUndo,

@@ -58,7 +58,7 @@ describe('useReversi', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
-    vi.clearAllMocks();
+    vi.resetAllMocks();
   });
 
   it('初回マウント時に backend.init を呼び出す', async () => {
@@ -246,5 +246,255 @@ describe('useReversi', () => {
     expect(result.current.isForked).toBe(false);
     expect(result.current.forkedStep).toBeNull();
     expect(result.current.reviewStep).toBe(1);
+  });
+
+  describe('世代トークンによるレースコンディション防止', () => {
+    function createDeferred<T>() {
+      let resolve!: (value: T) => void;
+      let reject!: (reason?: unknown) => void;
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    }
+
+    function makeFlippedState(overrides: Partial<GameStateDto> = {}): GameStateDto {
+      const base = createMockState(8);
+      const board = base.board.map((row) => [...row]);
+      // 黒が (2, 3) に置き、(3, 3) の白石を黒に反転させる
+      board[2][3] = 1;
+      board[3][3] = 1;
+      return {
+        ...base,
+        board,
+        turn: -1,
+        n_black: 4,
+        n_white: 1,
+        ...overrides,
+      };
+    }
+
+    it('AI 思考中に startNewGame を呼ぶと古い putByAi 結果で新対局を上書きしない', async () => {
+      const firstAi = createDeferred<GameStateDto>();
+      const secondAi = createDeferred<GameStateDto>();
+      const newGameState = createMockState(6);
+
+      mockBackend.putByAi
+        .mockReturnValueOnce(firstAi.promise)
+        .mockReturnValueOnce(secondAi.promise);
+
+      const { result } = renderHook(() => useReversi());
+      await act(async () => {
+        await result.current.startNewGame(8, 'pve', -1, 'high');
+        await vi.advanceTimersByTimeAsync(150);
+      });
+      expect(mockBackend.putByAi).toHaveBeenCalledTimes(1);
+      expect(result.current.isAiThinking).toBe(true);
+
+      // 思考中に新しい 6x6 PvE（AI 先手）を開始する
+      mockBackend.newGame.mockResolvedValueOnce(newGameState);
+      await act(async () => {
+        await result.current.startNewGame(6, 'pve', -1, 'low');
+        await vi.advanceTimersByTimeAsync(150);
+      });
+      expect(mockBackend.putByAi).toHaveBeenCalledTimes(2);
+      expect(result.current.isAiThinking).toBe(true);
+      expect(result.current.gameState).toEqual(newGameState);
+
+      // 古い 8x8 の putByAi が後から完了しても、盤面・isAiThinking・lastMove を上書きしない
+      await act(async () => {
+        firstAi.resolve(makeFlippedState({ is_game_over: true, winner: 1 }));
+        await vi.advanceTimersByTimeAsync(1500);
+      });
+      expect(result.current.gameState).toEqual(newGameState);
+      expect(result.current.isAiThinking).toBe(true);
+      expect(result.current.lastMove).toBeNull();
+      expect(result.current.showGameOver).toBe(false);
+
+      // 新しい 6x6 の putByAi が完了したら通常どおり反映される
+      const secondResult = {
+        ...createMockState(6),
+        turn: -1 as const,
+      };
+      await act(async () => {
+        secondAi.resolve(secondResult);
+        await vi.advanceTimersByTimeAsync(600);
+      });
+      expect(result.current.isAiThinking).toBe(false);
+      expect(result.current.gameState).toEqual(secondResult);
+    });
+
+    it('AI 思考の 120ms 待機中に cancelPendingActions を呼ぶと putByAi を発行しない', async () => {
+      const { result } = renderHook(() => useReversi());
+
+      await act(async () => {
+        await result.current.startNewGame(8, 'pve', -1, 'high');
+      });
+      expect(result.current.isAiThinking).toBe(true);
+
+      // 120ms 経過前に画面遷移相当のキャンセルを実行する
+      act(() => {
+        result.current.cancelPendingActions();
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(mockBackend.putByAi).not.toHaveBeenCalled();
+      expect(result.current.isAiThinking).toBe(false);
+      expect(result.current.message).toBe('');
+    });
+
+    it('反転アニメーション中に startNewGame を呼ぶと古い盤面・flippingDiscs・showGameOver を反映しない', async () => {
+      const freshState = createMockState(4);
+      const { result } = renderHook(() => useReversi());
+      await act(async () => {
+        await result.current.startNewGame(8, 'pvp', 1);
+      });
+
+      const flippedGameOver = makeFlippedState({ is_game_over: true, winner: 1 });
+      mockBackend.putDisc.mockResolvedValueOnce(flippedGameOver);
+
+      // putDisc を発行して第1段階アニメーション（300ms 待機）中に止める
+      let clickPromise!: Promise<void>;
+      await act(async () => {
+        clickPromise = result.current.handleCellClick(2, 3);
+        await Promise.resolve();
+      });
+      expect(result.current.isAnimatingMove).toBe(true);
+
+      // アニメーション中に 4x4 新規対局を開始する
+      mockBackend.newGame.mockResolvedValueOnce(freshState);
+      await act(async () => {
+        await result.current.startNewGame(4, 'pvp', 1);
+        await vi.advanceTimersByTimeAsync(1000);
+        await clickPromise;
+      });
+
+      expect(result.current.gameState).toEqual(freshState);
+      expect(result.current.isAnimatingMove).toBe(false);
+      expect(result.current.flippingDiscs.size).toBe(0);
+      expect(result.current.lastMove).toBeNull();
+      expect(result.current.showGameOver).toBe(false);
+    });
+
+    it('パスオーバーレイ演出中に cancelPendingActions を呼ぶと古い passInfo が再表示されない', async () => {
+      const { result } = renderHook(() => useReversi());
+      await act(async () => {
+        await result.current.startNewGame(8, 'pvp', 1);
+      });
+
+      mockBackend.putDisc.mockResolvedValueOnce(
+        makeWhiteTurnState({ consecutive_passes: 1 })
+      );
+
+      let clickPromise!: Promise<void>;
+      await act(async () => {
+        clickPromise = result.current.handleCellClick(2, 3);
+        await Promise.resolve();
+      });
+
+      // 250ms 待機中にキャンセルを実行する
+      act(() => {
+        result.current.cancelPendingActions();
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+        await clickPromise;
+      });
+
+      expect(result.current.passInfo).toEqual({ visible: false, text: '' });
+    });
+
+    it('startNewGame を連続呼び出しすると古い newGame の結果や isLoading=false が無視される', async () => {
+      const firstNew = createDeferred<GameStateDto>();
+      const secondNew = createDeferred<GameStateDto>();
+      mockBackend.newGame
+        .mockReturnValueOnce(firstNew.promise)
+        .mockReturnValueOnce(secondNew.promise);
+
+      const { result } = renderHook(() => useReversi());
+
+      let p1!: Promise<void>;
+      let p2!: Promise<void>;
+      await act(async () => {
+        p1 = result.current.startNewGame(4, 'pvp', 1);
+        p2 = result.current.startNewGame(6, 'pvp', 1);
+      });
+      expect(result.current.isLoading).toBe(true);
+
+      // 古い 4x4 の応答が先に返っても isLoading は true のまま
+      await act(async () => {
+        firstNew.resolve(createMockState(4));
+        await p1;
+      });
+      expect(result.current.isLoading).toBe(true);
+      expect(result.current.gameState.size).toBe(8);
+
+      // 新しい 6x6 の応答が返った時点で反映され isLoading が false になる
+      const expected = createMockState(6);
+      await act(async () => {
+        secondNew.resolve(expected);
+        await p2;
+      });
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.gameState).toEqual(expected);
+    });
+
+    it('AI 思考中に enterReviewMode や startNewGame を呼ぶと古い handleManualAiMove・handleUndo の結果が無視される', async () => {
+      const manualAi = createDeferred<GameStateDto>();
+      const undoDeferred = createDeferred<GameStateDto>();
+      const history = [createMockState(8), makeWhiteTurnState()];
+      const { result } = renderHook(() => useReversi());
+
+      await act(async () => {
+        await result.current.startNewGame(8, 'pve', 1, 'high');
+      });
+
+      // handleManualAiMove 思考中に enterReviewMode を呼ぶ
+      mockBackend.putByAi.mockReturnValueOnce(manualAi.promise);
+      mockBackend.getHistory.mockResolvedValueOnce(history);
+      let manualPromise!: Promise<void>;
+      await act(async () => {
+        manualPromise = result.current.handleManualAiMove();
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(result.current.isAiThinking).toBe(true);
+
+      await act(async () => {
+        await result.current.enterReviewMode();
+      });
+      expect(result.current.isAiThinking).toBe(false);
+      expect(result.current.historyList).toEqual(history);
+
+      await act(async () => {
+        manualAi.resolve(makeFlippedState());
+        await vi.advanceTimersByTimeAsync(1000);
+        await manualPromise;
+      });
+      expect(result.current.isAiThinking).toBe(false);
+      expect(result.current.gameState).toEqual(createMockState(8));
+
+      // handleUndo 待機中に startNewGame を呼ぶ
+      const freshState = createMockState(6);
+      mockBackend.undo.mockReturnValueOnce(undoDeferred.promise);
+      let undoPromise!: Promise<void>;
+      await act(async () => {
+        undoPromise = result.current.handleUndo();
+      });
+
+      mockBackend.newGame.mockResolvedValueOnce(freshState);
+      await act(async () => {
+        await result.current.startNewGame(6, 'pvp', 1);
+      });
+
+      await act(async () => {
+        undoDeferred.resolve(makeFlippedState());
+        await undoPromise;
+      });
+      expect(result.current.gameState).toEqual(freshState);
+    });
   });
 });
