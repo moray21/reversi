@@ -266,4 +266,41 @@ mod tests {
         assert!(matches!(agent.dictionary, Cow::Owned(_)));
         assert_eq!(agent.select_hand(&state), Some(Point::new(1, 0)));
     }
+
+    #[test]
+    fn from_included_follows_solved_8x8_game_to_draw() {
+        const RECORD: &str = "F5D6C3D3C4F4F6F3E6E7D7C5B6D8C6C7D2B5A5A6A7G5E3B4C8G6G4C2E8D1F7E2G3H4F1E1F2G1B1F8G8B3H3B2H5B7A3A4A1A2C1H2H1G2B8A8G7H8H7H6";
+        let bytes = RECORD.as_bytes();
+        assert_eq!(bytes.len(), 120);
+
+        struct PanicAgent;
+        impl AiAgent for PanicAgent {
+            fn select_hand(&mut self, _state: &GameState) -> Option<Point> {
+                panic!("expected move to be found in embedded opening book");
+            }
+        }
+
+        let mut agent = EstablishedProcedureAgent::from_included(PanicAgent);
+        let mut state = GameState::new(BoardSize::Size8);
+
+        let (pairs, remainder) = bytes.as_chunks::<2>();
+        assert!(remainder.is_empty());
+
+        for (i, pair) in pairs.iter().enumerate() {
+            let col = (pair[0] - b'A') as usize;
+            let row = (pair[1] - b'1') as usize;
+            let expected = Point::new(row, col);
+            let actual = agent.select_hand(&state);
+            assert_eq!(actual, Some(expected), "unexpected hand at move {}", i + 1);
+            let passed = state.put_disc(expected).unwrap();
+            if i < 59 {
+                assert!(!passed, "unexpected pass after move {}", i + 1);
+            }
+        }
+
+        assert!(state.is_game_over());
+        assert_eq!(state.board.n_black(), 32);
+        assert_eq!(state.board.n_white(), 32);
+        assert_eq!(state.get_winner(), None);
+    }
 }
