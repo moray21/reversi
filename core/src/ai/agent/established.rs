@@ -155,7 +155,7 @@ impl<A: AiAgent> EstablishedProcedureAgent<A> {
     ///
     /// # Returns
     ///
-    /// * `Result<HashMap<(BoardSize, Disc, Board), Point>, String>`
+    /// * `Result<EstablishedDictionary, String>`
     fn load_dictionary_from_toml(toml_str: &str) -> Result<EstablishedDictionary, String> {
         let parsed: EstablishedFile = toml::from_str(toml_str).map_err(|e| e.to_string())?;
 
