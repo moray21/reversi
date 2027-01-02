@@ -4,7 +4,24 @@ import {
   cloneBoard,
   createMockState,
   detectBoardChanges,
+  formatCoordinate,
+  getColumnLabel,
 } from './reversi';
+
+describe('getColumnLabel / formatCoordinate', () => {
+  it('列インデックスを A〜H のラベルに変換できる', () => {
+    expect(getColumnLabel(0)).toBe('A');
+    expect(getColumnLabel(3)).toBe('D');
+    expect(getColumnLabel(5)).toBe('F');
+    expect(getColumnLabel(7)).toBe('H');
+  });
+
+  it('行・列インデックスをオセロ座標表記へ変換できる', () => {
+    expect(formatCoordinate(0, 0)).toBe('A1');
+    expect(formatCoordinate(4, 5)).toBe('F5');
+    expect(formatCoordinate(7, 7)).toBe('H8');
+  });
+});
 
 describe('createMockState', () => {
   it.each<BoardSize>([4, 6, 8])(
