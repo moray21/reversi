@@ -48,12 +48,14 @@ pub trait PolicyValueEstimator {
 
 /// onnxからburnに変換したモデルを扱う推定器
 pub struct OnnxEstimator {
-    model: Box<dyn models::OnnxModel>,
+    model: &'static dyn models::OnnxModel,
     device: Device,
 }
 
 impl OnnxEstimator {
     /// 盤面のサイズからインスタンスを作成する
+    ///
+    /// 内部のONNXモデルは盤面サイズごとにキャッシュされ、再利用される。
     ///
     /// # Arguments
     ///
@@ -79,20 +81,9 @@ impl OnnxEstimator {
     /// let _estimator8 = OnnxEstimator::from_size(BoardSize::Size8);
     /// ```
     pub fn from_size(size: BoardSize) -> Self {
-        let device = Device::flex();
-        match size {
-            BoardSize::Size4 => Self {
-                model: Box::new(models::pvnet4x4::Model::default()),
-                device,
-            },
-            BoardSize::Size6 => Self {
-                model: Box::new(models::pvnet6x6::Model::default()),
-                device,
-            },
-            BoardSize::Size8 => Self {
-                model: Box::new(models::pvnet8x8::Model::default()),
-                device,
-            },
+        Self {
+            model: models::cached_model(size),
+            device: Device::flex(),
         }
     }
 }
@@ -845,6 +836,26 @@ mod tests {
             let _estimator = OnnxEstimator::from_size(BoardSize::Size4);
             let _estimator = OnnxEstimator::from_size(BoardSize::Size6);
             let _estimator = OnnxEstimator::from_size(BoardSize::Size8);
+        }
+
+        /// 同一盤面サイズではキャッシュ済みのモデル参照を再利用し、別サイズとは異なる参照を返すこと
+        #[test]
+        fn test_from_size_reuses_cached_model() {
+            let e4_first = OnnxEstimator::from_size(BoardSize::Size4);
+            let e4_second = OnnxEstimator::from_size(BoardSize::Size4);
+            assert!(std::ptr::addr_eq(e4_first.model, e4_second.model));
+
+            let e6_first = OnnxEstimator::from_size(BoardSize::Size6);
+            let e6_second = OnnxEstimator::from_size(BoardSize::Size6);
+            assert!(std::ptr::addr_eq(e6_first.model, e6_second.model));
+
+            let e8_first = OnnxEstimator::from_size(BoardSize::Size8);
+            let e8_second = OnnxEstimator::from_size(BoardSize::Size8);
+            assert!(std::ptr::addr_eq(e8_first.model, e8_second.model));
+
+            assert!(!std::ptr::addr_eq(e4_first.model, e6_first.model));
+            assert!(!std::ptr::addr_eq(e6_first.model, e8_first.model));
+            assert!(!std::ptr::addr_eq(e4_first.model, e8_first.model));
         }
 
         /// 各盤面サイズで推論がエラーなく実行でき、出力の形状と値域が妥当であること

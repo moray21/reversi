@@ -181,3 +181,28 @@ fn build_ai(size: BoardSize, level: IntelligenceLevel) -> Box<dyn AiAgent> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn select_hand_returns_legal_move_for_all_sizes_and_levels() {
+        for size in BoardSize::variants() {
+            for level in IntelligenceLevel::variants() {
+                let mut state = GameState::new(size);
+                let legal_points = state.get_legal_points();
+
+                let point = select_hand(&mut state, level).expect("select_hand should succeed");
+                let selected = point.expect("initial board must have a legal move");
+                assert!(
+                    legal_points.contains(&selected),
+                    "illegal move {:?} returned for size={:?}, level={:?}",
+                    selected,
+                    size,
+                    level
+                );
+            }
+        }
+    }
+}
