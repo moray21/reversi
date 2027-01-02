@@ -9,6 +9,7 @@ use super::{
 };
 use crate::{BoardSize, GameState, Point};
 use std::fmt;
+use std::num::NonZeroU32;
 use std::str::FromStr;
 
 /// AIの思考力を表すEnum
@@ -172,7 +173,8 @@ fn build_ai(size: BoardSize, level: IntelligenceLevel) -> Box<dyn AiAgent> {
             let config = MctsConfig::default().with_n_simulations(n_simulations);
             let first_ai = MctsAgent::from_onnx(size, config);
             let evaluator = StoneCountEvaluator;
-            let second_ai = NegamaxAgent::<StoneCountEvaluator>::new(16, evaluator);
+            let depth = const { NonZeroU32::new(16).unwrap() };
+            let second_ai = NegamaxAgent::<StoneCountEvaluator>::new(depth, evaluator);
             let th_count = 16;
             let alternative_agent = EmptyCountSwitcher::new(first_ai, second_ai, th_count);
             Box::new(EstablishedProcedureAgent::from_included(alternative_agent))

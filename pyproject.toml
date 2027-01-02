@@ -17,6 +17,11 @@ members = [
 reversi-core = { workspace = true }
 reversi-trainer = { workspace = true }
 
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
@@ -30,6 +35,7 @@ dev = [
 testpaths = [
     "**/tests/",
 ]
+addopts = ["--import-mode=importlib"]
 
 [tool.ruff]
 line-length = 88

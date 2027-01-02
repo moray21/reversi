@@ -41,6 +41,7 @@ export default function App() {
     setPlayerColor,
     setAiLevel,
     setShowGameOver,
+    cancelPendingActions,
     startNewGame,
     handleCellClick,
     handleUndo,
@@ -61,7 +62,7 @@ export default function App() {
 
   /** 開始画面（設定）へ戻る */
   const handleBackToStart = () => {
-    setShowGameOver(false);
+    cancelPendingActions();
     setCurrentScreen('start');
   };
 

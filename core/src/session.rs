@@ -174,17 +174,22 @@ impl GameSession {
     /// use reversi::{BoardSize, GameSession, Point};
     /// let mut session = GameSession::new(BoardSize::Size8);
     /// session.put_disc(Point::new(2, 3)).unwrap();
+    /// assert!(session.fork_at(99).is_err());
+    /// assert!(!session.is_forked());
     /// assert!(session.fork_at(0).is_ok());
     /// assert!(session.is_forked());
     /// assert_eq!(session.forked_step(), Some(0));
     /// ```
     pub fn fork_at(&mut self, step: usize) -> Result<GameStateDto, &'static str> {
-        if self.hold_state.is_none() {
-            self.hold_state = Some(self.main_state.clone());
-        }
+        let snapshot = self
+            .hold_state
+            .as_ref()
+            .unwrap_or(&self.main_state)
+            .get_snapshot_at(step)
+            .ok_or("Invalid step index")?;
 
-        let hold = self.hold_state.as_ref().unwrap();
-        let snapshot = hold.get_snapshot_at(step).ok_or("Invalid step index")?;
+        self.hold_state
+            .get_or_insert_with(|| self.main_state.clone());
         self.main_state = GameState::from(&snapshot);
         self.forked_step = Some(step);
 
@@ -212,8 +217,6 @@ impl GameSession {
         let hold = self.hold_state.take().ok_or("Not in forked mode")?;
         let step = self.forked_step.take().unwrap_or(0);
         self.main_state = hold;
-        self.hold_state = None;
-        self.forked_step = None;
         Ok(step)
     }
 

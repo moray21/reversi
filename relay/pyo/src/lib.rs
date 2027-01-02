@@ -10,7 +10,8 @@ use numpy::ndarray::s;
 use numpy::{IntoPyArray, PyArray2, PyArray3, PyArrayMethods};
 use pyo3::prelude::*;
 use reversi::ai::{AiAgent, NegamaxAgent, RandomAgent, RuleBaseEvaluator};
-use reversi::{BoardSize, Disc, GameState, Point};
+use reversi::{BoardSize, BoardSymmetry, Disc, GameState, Point};
+use std::num::NonZeroU32;
 
 /// Pythonから操作するオセロ環境のラッパー
 ///
@@ -78,7 +79,8 @@ impl PyGameState {
 
     /// 対称な盤面を全て返す
     fn get_symmetry_board_data<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray3<i8>>> {
-        let ary = PyArray3::<i8>::zeros(py, [8, 8, 8], false);
+        let size = self.inner.board.size as usize;
+        let ary = PyArray3::<i8>::zeros(py, [BoardSymmetry::ALL.len(), size, size], false);
 
         {
             let mut rw = ary.readwrite();
@@ -233,16 +235,18 @@ impl PyNegamaxAgent {
     /// 新しいNegamaxAgentのインスタンスを作成する
     ///
     /// # Arguments
-    /// * `depth` - 探索の深さ
+    /// * `depth` - 探索の深さ（1以上）
     ///
     /// # Returns
     ///
-    /// * `PyNegamaxAgent` - NegamaxAgentのインスタンス
+    /// * `PyResult<PyNegamaxAgent>` - NegamaxAgentのインスタンス（`depth` が 0 の場合は `ValueError`）
     #[new]
-    fn new(depth: u32) -> Self {
-        Self {
+    fn new(depth: u32) -> PyResult<Self> {
+        let depth = NonZeroU32::new(depth)
+            .ok_or_else(|| pyo3::exceptions::PyValueError::new_err("depth must be at least 1."))?;
+        Ok(Self {
             inner: NegamaxAgent::from_rulebased(depth),
-        }
+        })
     }
 
     /// 次の一手を返す

@@ -147,8 +147,9 @@ export function ReviewScreen({
                 min={0}
                 max={maxStep}
                 value={reviewStep}
+                disabled={!canInteract}
                 onChange={(e) => onStepChange(Number(e.target.value))}
-                className="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-500 hover:accent-cyan-400 transition"
+                className="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-500 hover:accent-cyan-400 transition disabled:opacity-30 disabled:cursor-not-allowed"
               />
             </div>
 

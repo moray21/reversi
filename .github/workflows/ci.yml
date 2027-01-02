@@ -1,12 +1,14 @@
 name: CI
 
 on:
+  push:
+    branches: ["main", "release/*"]
   pull_request:
     types: [opened, synchronize, reopened]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -40,10 +42,11 @@ jobs:
             librsvg2-dev \
             patchelf
 
-      # llvm-tools-preview と clippy を有効化
+      # llvm-tools-preview と clippy を有効化（キャッシュ安定化のため nightly の日付を固定）
       - name: Set up Rust toolchain
-        uses: dtolnay/rust-toolchain@nightly
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: nightly-2026-12-30
           components: llvm-tools-preview, clippy
 
       - name: Cache Cargo artifacts
@@ -58,7 +61,7 @@ jobs:
 
       # Clippy
       - name: Cargo Clippy
-        run: cargo clippy --workspace --all-targets
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
       # Test
       - name: Cargo Test
@@ -67,7 +70,7 @@ jobs:
       # カバレッジの計測
       - name: Generate Coverage Summary
         run: |
-          cargo +nightly llvm-cov --doctests --workspace --summary-only > coverage-summary.txt
+          cargo llvm-cov --doctests --workspace --summary-only > coverage-summary.txt
           {
             echo "COVERAGE_SUMMARY<<EOF"
             cat coverage-summary.txt
@@ -135,7 +138,7 @@ jobs:
       - name: Type check with ty
         run: uv run ty check
 
-      # テスト未存在（exit code 5）の場合は許容してサマリーに出力する
+      # テストを実行しカバレッジを計測する（テスト 0 件 = exit code 5 も失敗扱い）
       - name: Run tests with coverage
         run: |
           set +e
@@ -143,9 +146,7 @@ jobs:
           status=$?
           set -e
           cat python-coverage-summary.txt
-          if [ "$status" -eq 5 ]; then
-            echo "テストはまだありません（0件）。今後テスト追加時にカバレッジが計測されます。" > python-coverage-summary.txt
-          elif [ "$status" -ne 0 ]; then
+          if [ "$status" -ne 0 ]; then
             exit "$status"
           fi
           {
@@ -173,7 +174,7 @@ jobs:
             ```
 
   ui-check:
-    name: UI Lint, Type Check & Build
+    name: UI Lint, Type Check, Test & Build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -189,9 +190,9 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
-          node-version: "22"
+          node-version-file: ui/.nvmrc
           cache: npm
           cache-dependency-path: ui/package-lock.json
 
@@ -200,6 +201,9 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      - name: Test
+        run: npm test
 
       - name: Type check and build
         run: npm run build
