@@ -1,6 +1,27 @@
 import type { BoardSize, GameStateDto } from '../types/reversi';
 
 /**
+ * 列インデックス（0始まり）を座標ラベル（A, B, ...）へ変換する
+ *
+ * @param col - 列インデックス（0始まり）
+ * @returns 列ラベル（例: 0 -> "A", 5 -> "F"）
+ */
+export function getColumnLabel(col: number): string {
+  return String.fromCharCode(65 + col);
+}
+
+/**
+ * 盤面の行・列インデックス（0始まり）をオセロ座標表記へ変換する
+ *
+ * @param row - 行インデックス（0始まり）
+ * @param col - 列インデックス（0始まり）
+ * @returns 座標表記（例: (4, 5) -> "F5"）
+ */
+export function formatCoordinate(row: number, col: number): string {
+  return `${getColumnLabel(col)}${row + 1}`;
+}
+
+/**
  * 初期盤面DTOを生成する
  *
  * @param size 盤面のサイズ

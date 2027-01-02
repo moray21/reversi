@@ -12,6 +12,7 @@ import {
   Grid,
 } from 'lucide-react';
 import type { GameStateDto, FlippingDiscInfo } from '../../types/reversi';
+import { formatCoordinate } from '../../utils/reversi';
 import { Board } from '../game/Board';
 import { ScoreBoard } from '../game/ScoreBoard';
 import { showMessage } from '../game/message';
@@ -83,6 +84,9 @@ export function ReviewScreen({
 }: ReviewScreenProps) {
   const maxStep = Math.max(0, historyLength - 1);
   const canInteract = !isAiThinking && !isAnimatingMove;
+  const lastMoveCoord = lastMove
+    ? formatCoordinate(lastMove[0], lastMove[1])
+    : null;
 
   return (
     <main className="flex-1 flex flex-col items-center justify-center p-3 sm:p-4 max-w-lg w-full mx-auto select-none space-y-3 sm:space-y-4">
@@ -105,7 +109,8 @@ export function ReviewScreen({
           <div className="flex items-center space-x-1.5 bg-slate-900/90 border border-slate-700 px-3 py-1 rounded-full shadow-inner">
             <BookOpen className="w-3.5 h-3.5 text-cyan-400" />
             <span className="text-[11px] font-medium text-slate-300 font-mono">
-              本譜閲覧中 ({reviewStep} / {maxStep} 手目)
+              本譜閲覧中 ({reviewStep} / {maxStep} 手目
+              {lastMoveCoord ? ` · ${lastMoveCoord}` : ''})
             </span>
           </div>
         )}
@@ -139,6 +144,7 @@ export function ReviewScreen({
                 <span>0 手目 (初期)</span>
                 <span className="text-cyan-400 font-bold text-sm">
                   {reviewStep} / {maxStep} 手目
+                  {lastMoveCoord ? ` (${lastMoveCoord})` : ''}
                 </span>
                 <span>{maxStep} 手目 (終局)</span>
               </div>
