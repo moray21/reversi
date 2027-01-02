@@ -8,7 +8,15 @@ use super::AiAgent;
 use crate::board::{Board, BoardSize, Disc, Point};
 use crate::state::GameState;
 use serde::Deserialize;
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::sync::OnceLock;
+
+/// 定石辞書の型エイリアス
+type EstablishedDictionary = HashMap<(BoardSize, Disc, Board), Point>;
+
+/// 組み込み定石辞書のプロセス内キャッシュ
+static INCLUDED_DICTIONARY: OnceLock<EstablishedDictionary> = OnceLock::new();
 
 /// 定石を利用するAI
 ///
@@ -16,10 +24,10 @@ use std::collections::HashMap;
 ///
 /// # Attributes
 ///
-/// * `dictionary` - 定石を保存するハッシュマップ
+/// * `dictionary` - 定石を保存するハッシュマップ（組み込み辞書はキャッシュへの参照を保持）
 /// * `alternative_agent` - 定石に載っていない手のときに使うAI
 pub struct EstablishedProcedureAgent<A: AiAgent> {
-    dictionary: HashMap<(BoardSize, Disc, Board), Point>,
+    dictionary: Cow<'static, EstablishedDictionary>,
     alternative_agent: A,
 }
 
@@ -89,13 +97,27 @@ impl<A: AiAgent> EstablishedProcedureAgent<A> {
     /// ```
     pub fn new(dictionary: HashMap<(BoardSize, Disc, Board), Point>, alternative_agent: A) -> Self {
         Self {
-            dictionary,
+            dictionary: Cow::Owned(dictionary),
             alternative_agent,
         }
     }
 
     /// 組み込む辞書ファイル
     const ESTABLISHED_HANDS_TOML: &str = include_str!("./data/established_hands.toml");
+
+    /// キャッシュ済みの組み込み定石辞書への参照を取得する
+    ///
+    /// 初回呼び出し時のみ埋め込みTOMLをパースしてキャッシュし、以降は同じ参照を返す。
+    ///
+    /// # Returns
+    ///
+    /// * `&'static EstablishedDictionary` - 組み込み定石辞書への静的参照
+    fn included_dictionary() -> &'static EstablishedDictionary {
+        INCLUDED_DICTIONARY.get_or_init(|| {
+            Self::load_dictionary_from_toml(Self::ESTABLISHED_HANDS_TOML)
+                .expect("Failed to parse embedded established_hands.toml")
+        })
+    }
 
     /// 組み込み済みの辞書からEstablishedProcedureAgentを作成する
     ///
@@ -119,8 +141,10 @@ impl<A: AiAgent> EstablishedProcedureAgent<A> {
     /// assert_eq!(ai.select_hand(&state), Some(Point::new(0, 1)));
     /// ```
     pub fn from_included(alternative_agent: A) -> Self {
-        let dictionary = Self::load_dictionary_from_toml(Self::ESTABLISHED_HANDS_TOML).unwrap();
-        Self::new(dictionary, alternative_agent)
+        Self {
+            dictionary: Cow::Borrowed(Self::included_dictionary()),
+            alternative_agent,
+        }
     }
 
     /// tomlファイル内の定石の一覧を読んで返す
@@ -131,10 +155,8 @@ impl<A: AiAgent> EstablishedProcedureAgent<A> {
     ///
     /// # Returns
     ///
-    /// * `Result<HashMap<u128, Point>, String>`
-    fn load_dictionary_from_toml(
-        toml_str: &str,
-    ) -> Result<HashMap<(BoardSize, Disc, Board), Point>, String> {
+    /// * `Result<EstablishedDictionary, String>`
+    fn load_dictionary_from_toml(toml_str: &str) -> Result<EstablishedDictionary, String> {
         let parsed: EstablishedFile = toml::from_str(toml_str).map_err(|e| e.to_string())?;
 
         let mut dictionary = HashMap::with_capacity(parsed.entries.len());
@@ -204,5 +226,81 @@ mod tests {
                 panic!("invalid hand is included.");
             }
         }
+    }
+
+    #[test]
+    fn from_included_reuses_cached_dictionary() {
+        let first = EstablishedProcedureAgent::from_included(RandomAgent::new(0));
+        let second = EstablishedProcedureAgent::from_included(RandomAgent::new(1));
+
+        assert!(matches!(first.dictionary, Cow::Borrowed(_)));
+        assert!(matches!(second.dictionary, Cow::Borrowed(_)));
+        assert!(std::ptr::eq(
+            first.dictionary.as_ref(),
+            second.dictionary.as_ref()
+        ));
+    }
+
+    #[test]
+    fn from_included_returns_book_hand_and_falls_back() {
+        let initial_state = GameState::new(BoardSize::Size4);
+        let mut agent = EstablishedProcedureAgent::from_included(RandomAgent::new(0));
+        assert_eq!(agent.select_hand(&initial_state), Some(Point::new(0, 1)));
+
+        let mut fallback_state = GameState::new(BoardSize::Size4);
+        fallback_state.board = Board::new(BoardSize::Size4, 0b0001_0000, 0b0010_0000);
+        fallback_state.turn = Disc::Black;
+        let expected = RandomAgent::new(0).select_hand(&fallback_state);
+        assert_eq!(agent.select_hand(&fallback_state), expected);
+    }
+
+    #[test]
+    fn new_uses_owned_dictionary() {
+        let state = GameState::new(BoardSize::Size4);
+        let dictionary = HashMap::from([(
+            (BoardSize::Size4, Disc::Black, state.board.clone()),
+            Point::new(1, 0),
+        )]);
+        let mut agent = EstablishedProcedureAgent::new(dictionary, RandomAgent::new(0));
+
+        assert!(matches!(agent.dictionary, Cow::Owned(_)));
+        assert_eq!(agent.select_hand(&state), Some(Point::new(1, 0)));
+    }
+
+    #[test]
+    fn from_included_follows_solved_8x8_game_to_draw() {
+        const RECORD: &str = "F5D6C3D3C4F4F6F3E6E7D7C5B6D8C6C7D2B5A5A6A7G5E3B4C8G6G4C2E8D1F7E2G3H4F1E1F2G1B1F8G8B3H3B2H5B7A3A4A1A2C1H2H1G2B8A8G7H8H7H6";
+        let bytes = RECORD.as_bytes();
+        assert_eq!(bytes.len(), 120);
+
+        struct PanicAgent;
+        impl AiAgent for PanicAgent {
+            fn select_hand(&mut self, _state: &GameState) -> Option<Point> {
+                panic!("expected move to be found in embedded opening book");
+            }
+        }
+
+        let mut agent = EstablishedProcedureAgent::from_included(PanicAgent);
+        let mut state = GameState::new(BoardSize::Size8);
+
+        let (pairs, remainder) = bytes.as_chunks::<2>();
+        assert!(remainder.is_empty());
+
+        for (i, pair) in pairs.iter().enumerate() {
+            let col = (pair[0] - b'A') as usize;
+            let row = (pair[1] - b'1') as usize;
+            let expected = Point::new(row, col);
+            let actual = agent.select_hand(&state);
+            assert_eq!(actual, Some(expected), "unexpected hand at move {}", i + 1);
+            let passed = state.put_disc(expected).unwrap();
+            if i < 59 {
+                assert!(!passed, "unexpected pass after move {}", i + 1);
+            }
+        }
+
+        assert!(state.is_game_over());
+        assert_eq!(state.board.n_black(), 32);
+        assert_eq!(state.board.n_white(), 32);
+        assert_eq!(state.get_winner(), None);
     }
 }
