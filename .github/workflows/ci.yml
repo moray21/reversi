@@ -206,4 +206,17 @@ jobs:
         run: npm test
 
       - name: Type check and build
-        run: npm run build
+        run: |
+          npm run build
+          test ! -e dist/manifest.webmanifest
+          test ! -e dist/sw.js
+          test ! -e dist/registerSW.js
+
+      - name: Build for GitHub Pages (PWA)
+        env:
+          GITHUB_PAGES: "true"
+        run: |
+          npm run build
+          test -f dist/manifest.webmanifest
+          test -f dist/sw.js
+          test -f dist/registerSW.js
